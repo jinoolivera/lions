@@ -71,7 +71,7 @@ function App() {
     const today = new Date().toLocaleDateString('en-CA');
     const purchaseCurrencyControls = <><div className="field"><label>Moneda de compra</label><select value={purchaseCurrency} onChange={(event) => changePurchaseCurrency(event.target.value)}><option value="PEN">PEN · Sol</option><option value="USD">USD · Dólar estadounidense</option><option value="EUR">EUR · Euro</option></select></div>{purchaseCurrency !== 'PEN' && <><div className="field"><label>Tipo de cambio a PEN</label><input type="number" min="0.00000001" step="0.00000001" value={purchaseExchangeRate} onChange={(event) => setPurchaseExchangeRate(event.target.value)} required /><small>1 {purchaseCurrency} expresado en soles.</small></div><div className="field"><label>Fecha del tipo de cambio</label><input type="date" max={today} value={purchaseExchangeRateDate} onChange={(event) => setPurchaseExchangeRateDate(event.target.value)} required /></div></>}</>;
     const [report, setReport] = useState(null), [reportFrom, setReportFrom] = useState(today.slice(0, 8) + '01'), [reportTo, setReportTo] = useState(today), [reportPeriod, setReportPeriod] = useState('month');
-    const [sunatSettings, setSunatSettings] = useState(null), [sunatMode, setSunatMode] = useState('internal'), [sunatConnection, setSunatConnection] = useState(null), [sunatBusy, setSunatBusy] = useState(false);
+    const [sunatSettings, setSunatSettings] = useState(null), [sunatMode, setSunatMode] = useState('internal'), [sunatConnection, setSunatConnection] = useState(null), [sunatBusy, setSunatBusy] = useState(false), [sunatSaveMessage, setSunatSaveMessage] = useState('');
     const activeCash = cashSessions.find((session) => String(session.warehouse_id) === String(warehouseId));
     const activeBranch = branches.find((branch) => String(branch.id) === String(warehouses.find((warehouse) => String(warehouse.id) === String(warehouseId))?.branch_id));
     const salePriceCents = (presentation) => salePriceList === 'wholesale' && presentation.wholesale_price_cents != null ? Number(presentation.wholesale_price_cents) : Number(presentation.price_cents);
@@ -557,12 +557,14 @@ function App() {
         catch (e) { setError(Object.values(e.response?.data?.errors || {}).flat().join(' ') || e.response?.data?.message || 'No se pudo registrar el pago.'); }
     }
     async function saveSunatSettings(event) {
-        event.preventDefault(); setError(''); setSunatBusy(true);
+        event.preventDefault(); setError(''); setSunatSaveMessage(''); setSunatBusy(true);
         const form = new FormData(event.currentTarget);
         form.set('sending_enabled', form.get('sending_enabled') === 'on' ? '1' : '0');
         try {
             const { data } = await axios.post('/api/v1/sunat/settings', form, { headers: { 'Content-Type': 'multipart/form-data' } });
-            setSunatSettings(data.data); setSunatMode(data.data.billing_mode); setSunatConnection(null); notify('Configuración SUNAT guardada.');
+            setSunatSettings(data.data); setSunatMode(data.data.billing_mode); setSunatConnection(null);
+            setSunatSaveMessage(data.data.has_certificate ? `Configuración guardada. Certificado: ${data.data.certificate_name}.` : 'Configuración guardada. Aún falta cargar el certificado digital.');
+            notify('Configuración SUNAT guardada.');
         } catch (e) { setError(Object.values(e.response?.data?.errors || {}).flat().join(' ') || e.response?.data?.message || 'No se pudo guardar la configuración SUNAT.'); }
         finally { setSunatBusy(false); }
     }
@@ -695,6 +697,8 @@ function App() {
                             <div className="field full checkbox"><label><input name="sending_enabled" type="checkbox" defaultChecked={Boolean(sunatSettings?.sending_enabled)} /> Permitir emisión cuando la integración fiscal esté disponible</label><small>En Beta autoriza únicamente envíos de prueba. Producción permanecerá bloqueada hasta completar homologación y configurar el certificado real.</small></div>
                             <div className="field full"><small>El archivo y las claves se cifran en almacenamiento privado del servidor. Mantén respaldada y protegida la clave APP_KEY; sin ella no es posible descifrar los secretos guardados.</small></div>
                         </div>
+                        {error && <div className="alert billing-save-feedback" role="alert">No se guardó la configuración: {error}</div>}
+                        {sunatSaveMessage && <div className="success-note billing-save-feedback" role="status">{sunatSaveMessage}</div>}
                         <div className="actions"><button className="button" disabled={sunatBusy}>{sunatBusy ? 'Guardando…' : 'Guardar configuración'}</button></div>
                     </form> : <div className="panel"><strong>Configuración restringida</strong><p>Solo el usuario administrador puede ver o modificar credenciales fiscales.</p></div>}
                     <div className="panel">
