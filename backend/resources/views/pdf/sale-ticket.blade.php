@@ -29,7 +29,7 @@ table { width: 100%; border-collapse: collapse; } td { padding: 3px 0; vertical-
 <div class="muted">Ticket interno de venta</div>
 </div>
 <div class="rule"></div>
-<table><tr><td>Venta</td><td class="right">{{ $sale->sale_number }}</td></tr><tr><td>Fecha</td><td class="right">{{ $sale->sold_at?->format('d/m/Y H:i') }}</td></tr><tr><td>Cliente</td><td class="right">{{ $sale->customer_name ?: 'Venta al público' }}</td></tr></table>
+<table><tr><td>Ticket interno</td><td class="right"><strong>{{ $sale->ticket_reference }}</strong></td></tr><tr><td>Venta</td><td class="right">{{ $sale->sale_number }}</td></tr><tr><td>Fecha</td><td class="right">{{ $sale->sold_at?->format('d/m/Y H:i') }}</td></tr><tr><td>Cliente</td><td class="right">{{ $sale->customer_name ?: 'Venta al público' }}</td></tr></table>
 <div class="rule"></div>
 @foreach($sale->lines as $line)
 <div class="item"><strong>{{ $line->product_name_snapshot }}</strong><br><span class="muted">{{ $line->presentation_name_snapshot }} · {{ $line->quantity }} × S/ {{ number_format($line->unit_price_cents / 100, 2) }}</span><span style="float:right">S/ {{ number_format($line->line_total_cents / 100, 2) }}</span>@if($line->discount_cents > 0)<br><span class="muted">Descuento S/ {{ number_format($line->discount_cents / 100, 2) }}</span>@endif</div>

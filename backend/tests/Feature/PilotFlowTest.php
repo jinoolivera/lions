@@ -34,7 +34,14 @@ class PilotFlowTest extends TestCase
             'lines' => [['product_id' => $product['id'], 'presentation_id' => $product['presentations'][0]['id'], 'quantity' => 1]],
             'payments' => [['method' => 'yape', 'amount_cents' => 1500]],
         ])->assertCreated()->assertJsonPath('data.customer_name', 'María López')
-            ->assertJsonPath('data.customer_id', null)->assertJsonPath('data.payments.0.method', 'yape');
+            ->assertJsonPath('data.customer_id', null)->assertJsonPath('data.payments.0.method', 'yape')
+            ->assertJsonPath('data.ticket_reference', 'LA01-00000001');
+        $this->postJson('/api/v1/sales', [
+            'operation_key' => 'walkin-plin-2', 'cash_session_id' => $cash['id'],
+            'customer_name' => 'Juan Pérez', 'requested_document_type' => 'receipt',
+            'lines' => [['product_id' => $product['id'], 'presentation_id' => $product['presentations'][0]['id'], 'quantity' => 1]],
+            'payments' => [['method' => 'plin', 'amount_cents' => 1500]],
+        ])->assertCreated()->assertJsonPath('data.ticket_reference', 'LA01-00000002');
         $this->assertSame(0, (int) \App\Models\CashSession::query()->findOrFail($cash['id'])->expected_cents);
     }
 
@@ -94,7 +101,7 @@ class PilotFlowTest extends TestCase
                 'quantity' => 2, 'unit_price_cents' => 1200]],
             'payments' => [['method' => 'cash', 'amount_cents' => 2400]],
         ];
-        $sale = $this->postJson('/api/v1/sales', $payload)->assertCreated()->json('data');
+        $sale = $this->postJson('/api/v1/sales', $payload)->assertCreated()->assertJsonPath('data.ticket_reference', 'LB01-00000001')->json('data');
         $this->assertSame($sale['id'], PilotSaleNote::query()->findOrFail($note['id'])->sale_id);
         $balance = StockBalance::query()->where('product_id', $product['id'])
             ->where('warehouse_location_id', $warehouseB->locations()->firstOrFail()->id)->firstOrFail();

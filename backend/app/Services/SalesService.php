@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\CashSession;
+use App\Models\Branch;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\ProductPresentation;
@@ -49,6 +50,10 @@ class SalesService
             $session = CashSession::query()->where('status', 'open')->lockForUpdate()->findOrFail($data['cash_session_id']);
             $seller = User::query()->findOrFail($userId);
             $warehouse = Warehouse::query()->with('locations')->findOrFail($session->warehouse_id);
+            $branch = Branch::query()->whereKey($warehouse->branch_id)->lockForUpdate()->firstOrFail();
+            if (! $branch->ticket_series) {
+                throw ValidationException::withMessages(['cash_session_id' => 'La tienda no tiene serie interna de tickets configurada.']);
+            }
             $pilotNote = isset($data['pilot_note_id']) ? PilotSaleNote::query()->lockForUpdate()->findOrFail($data['pilot_note_id']) : null;
             if ($pilotNote && (! config('lions.pilot_mode') || $pilotNote->status !== 'pending' || (int) $pilotNote->warehouse_id !== (int) $warehouse->id)) {
                 throw ValidationException::withMessages(['pilot_note_id' => 'La nota piloto ya fue regularizada o corresponde a otra tienda.']);
@@ -124,12 +129,14 @@ class SalesService
                 'cash_session_id' => $session->id, 'warehouse_id' => $warehouse->id, 'warehouse_location_id' => $location->id, 'user_id' => $userId,
                 'customer_id' => $customer?->id,
                 'sale_number' => 'V-'.now()->format('YmdHis').'-'.strtoupper(bin2hex(random_bytes(2))),
+                'ticket_series' => $branch->ticket_series, 'ticket_number' => $branch->next_ticket_number,
                 'operation_key' => $data['operation_key'], 'payload_hash' => $payloadHash,
                 'customer_name' => $customer?->name ?? ($data['customer_name'] ?? null), 'subtotal_cents' => $subtotal,
                 'total_cents' => $total, 'paid_cents' => $paid, 'status' => $credit > 0 ? 'open' : 'completed', 'sold_at' => now(),
                 'due_date' => $credit > 0 ? ($data['due_date'] ?? null) : null,
                 'requested_document_type' => $data['requested_document_type'] ?? null,
             ]);
+            $branch->increment('next_ticket_number');
             foreach ($computed as $index => $row) {
                 $line = $sale->lines()->create([
                     'product_id' => $row['product']->id, 'product_presentation_id' => $row['presentation']->id,

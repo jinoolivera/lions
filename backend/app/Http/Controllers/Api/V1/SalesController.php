@@ -34,7 +34,7 @@ class SalesController extends Controller
     {
         return response($pdf->render($sale), 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="ticket-'.$sale->sale_number.'.pdf"',
+            'Content-Disposition' => 'inline; filename="ticket-'.$sale->ticket_reference.'.pdf"',
             'Cache-Control' => 'private, no-store',
             'X-Content-Type-Options' => 'nosniff',
         ]);
@@ -50,8 +50,8 @@ class SalesController extends Controller
         $attachment = $pdf->render($sale);
         Mail::send('emails.sale-ticket', ['sale' => $sale, 'company' => SunatSetting::query()->find(1)], function ($message) use ($data, $sale, $attachment) {
             $message->to($data['email'])
-                ->subject('Ticket de venta '.$sale->sale_number.' · U.LIONS')
-                ->attachData($attachment, 'ticket-'.$sale->sale_number.'.pdf', ['mime' => 'application/pdf']);
+                ->subject('Ticket interno '.$sale->ticket_reference.' · U.LIONS')
+                ->attachData($attachment, 'ticket-'.$sale->ticket_reference.'.pdf', ['mime' => 'application/pdf']);
         });
 
         return response()->json(['message' => 'Ticket enviado por correo.']);
