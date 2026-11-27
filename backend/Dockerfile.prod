@@ -22,6 +22,9 @@ RUN composer install --no-dev --no-interaction --prefer-dist --no-progress --opt
 
 COPY . .
 COPY --from=assets /build/public/build ./public/build
+COPY deployment/openssl-legacy-pkcs12.cnf /usr/local/etc/openssl-legacy-pkcs12.cnf
+COPY deployment/php-fpm-openssl.conf /usr/local/etc/php-fpm.d/zz-openssl.conf
+ENV OPENSSL_CONF=/usr/local/etc/openssl-legacy-pkcs12.cnf
 RUN composer dump-autoload --no-dev --optimize --no-interaction
 
 RUN mkdir -p storage/framework/cache/data storage/framework/sessions \
