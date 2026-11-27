@@ -23,6 +23,9 @@ table { width: 100%; border-collapse: collapse; } td { padding: 3px 0; vertical-
 @if($company?->fiscal_address)
 <div class="muted">Domicilio fiscal: {{ $company->fiscal_address }}</div>
 @endif
+@if($company?->phone)
+<div class="muted">Tel.: {{ $company->phone }}</div>
+@endif
 <div class="muted">Ticket interno de venta</div>
 </div>
 <div class="rule"></div>
@@ -33,6 +36,10 @@ table { width: 100%; border-collapse: collapse; } td { padding: 3px 0; vertical-
 @endforeach
 <div class="rule"></div>
 <table><tr class="total"><td>Total</td><td class="right">S/ {{ number_format($sale->total_cents / 100, 2) }}</td></tr><tr><td>Pagado</td><td class="right">S/ {{ number_format($sale->paid_cents / 100, 2) }}</td></tr>@if($sale->paid_cents < $sale->total_cents)<tr><td>Saldo pendiente</td><td class="right">S/ {{ number_format(($sale->total_cents - $sale->paid_cents) / 100, 2) }}</td></tr>@endif</table>
+@if($sale->payments->count())
+<div class="rule"></div>
+<table>@foreach($sale->payments as $payment)<tr><td>{{ ['cash' => 'Efectivo', 'card' => 'Tarjeta', 'transfer' => 'Transferencia', 'yape' => 'Yape', 'plin' => 'Plin', 'other' => 'Otro'][$payment->method] ?? $payment->method }}</td><td class="right">S/ {{ number_format($payment->amount_cents / 100, 2) }}</td></tr>@endforeach</table>
+@endif
 <div class="rule"></div>
 <div class="center muted">Documento interno de control. No es factura ni boleta electrónica SUNAT.</div><p class="center">Gracias por su compra</p>
 </body></html>

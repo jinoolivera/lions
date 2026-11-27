@@ -48,7 +48,7 @@ class SalesController extends Controller
         }
         $sale->load(['lines', 'payments', 'warehouse']);
         $attachment = $pdf->render($sale);
-        Mail::send('emails.sale-ticket', ['sale' => $sale], function ($message) use ($data, $sale, $attachment) {
+        Mail::send('emails.sale-ticket', ['sale' => $sale, 'company' => SunatSetting::query()->find(1)], function ($message) use ($data, $sale, $attachment) {
             $message->to($data['email'])
                 ->subject('Ticket de venta '.$sale->sale_number.' · U.LIONS')
                 ->attachData($attachment, 'ticket-'.$sale->sale_number.'.pdf', ['mime' => 'application/pdf']);
@@ -203,7 +203,7 @@ class SalesController extends Controller
             'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'max:999999999999'],
             'lines.*.unit_price_cents' => ['sometimes', 'integer', 'min:1', 'max:999999999999'],
             'lines.*.discount_cents' => ['sometimes', 'integer', 'min:0', 'max:999999999999'],
-            'payments' => ['present', 'array', 'max:10'], 'payments.*.method' => ['required', 'in:cash,card,transfer,other'],
+            'payments' => ['present', 'array', 'max:10'], 'payments.*.method' => ['required', 'in:cash,card,transfer,yape,plin,other'],
             'payments.*.amount_cents' => ['required', 'integer', 'min:1', 'max:999999999999'], 'payments.*.reference' => ['nullable', 'string', 'max:120'],
         ]);
 
@@ -214,7 +214,7 @@ class SalesController extends Controller
     {
         $data = $request->validate([
             'operation_key' => ['required', 'string', 'max:100'], 'cash_session_id' => ['required', 'integer', 'exists:cash_sessions,id'],
-            'method' => ['required', 'in:cash,card,transfer,other'], 'amount_cents' => ['required', 'integer', 'min:1', 'max:999999999999'],
+            'method' => ['required', 'in:cash,card,transfer,yape,plin,other'], 'amount_cents' => ['required', 'integer', 'min:1', 'max:999999999999'],
             'reference' => ['nullable', 'string', 'max:120'],
         ]);
         $payloadHash = hash('sha256', implode('|', [$sale->id, $data['cash_session_id'], $data['method'], $data['amount_cents'], $data['reference'] ?? '']));
@@ -259,7 +259,7 @@ class SalesController extends Controller
     {
         $data = $request->validate([
             'operation_key' => ['required', 'string', 'max:100'], 'reason' => ['required', 'string', 'min:3', 'max:500'],
-            'refund_method' => ['nullable', 'in:cash,card,transfer,other'], 'cash_session_id' => ['nullable', 'integer', 'exists:cash_sessions,id'],
+            'refund_method' => ['nullable', 'in:cash,card,transfer,yape,plin,other'], 'cash_session_id' => ['nullable', 'integer', 'exists:cash_sessions,id'],
             'lines' => ['required', 'array', 'min:1', 'max:100'], 'lines.*.sale_line_id' => ['required', 'integer', 'distinct', 'exists:sale_lines,id'],
             'lines.*.quantity' => ['required', 'numeric', 'gt:0', 'max:999999999999'],
         ]);
@@ -271,7 +271,7 @@ class SalesController extends Controller
     {
         $data = $request->validate([
             'operation_key' => ['required', 'string', 'max:100'], 'reason' => ['required', 'string', 'min:3', 'max:500'],
-            'refund_method' => ['nullable', 'in:cash,card,transfer,other'], 'cash_session_id' => ['nullable', 'integer', 'exists:cash_sessions,id'],
+            'refund_method' => ['nullable', 'in:cash,card,transfer,yape,plin,other'], 'cash_session_id' => ['nullable', 'integer', 'exists:cash_sessions,id'],
         ]);
 
         return response()->json(['data' => $service->create($sale, $data, (int) $request->user()->id, true)->load(['lines.saleLine', 'sale'])], 201);

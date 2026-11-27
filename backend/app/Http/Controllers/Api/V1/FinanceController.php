@@ -49,7 +49,7 @@ class FinanceController extends Controller
         $data = $request->validate([
             'operation_key' => ['required', 'string', 'max:100'], 'finance_category_id' => ['required', 'integer', 'exists:finance_categories,id'],
             'warehouse_id' => ['nullable', 'integer', 'exists:warehouses,id'], 'cash_session_id' => ['nullable', 'integer', 'exists:cash_sessions,id'],
-            'type' => ['required', 'in:income,expense'], 'method' => ['required', 'in:cash,card,transfer,other'],
+            'type' => ['required', 'in:income,expense'], 'method' => ['required', 'in:cash,card,transfer,yape,plin,other'],
             'amount_cents' => ['required', 'integer', 'min:1', 'max:999999999999'], 'reference' => ['nullable', 'string', 'max:120'],
             'description' => ['required', 'string', 'max:500'], 'occurred_at' => ['nullable', 'date'],
         ]);

@@ -59,6 +59,7 @@ class BranchController extends Controller
             'legal_name' => $settings?->legal_name,
             'trade_name' => $settings?->trade_name,
             'fiscal_address' => $settings?->fiscal_address,
+            'phone' => $settings?->phone,
             'ubigeo' => $settings?->ubigeo,
         ]]);
     }
@@ -71,6 +72,7 @@ class BranchController extends Controller
             'legal_name' => ['nullable', 'string', 'max:180'],
             'trade_name' => ['nullable', 'string', 'max:180'],
             'fiscal_address' => ['nullable', 'string', 'max:240'],
+            'phone' => ['nullable', 'string', 'max:40'],
             'ubigeo' => ['nullable', 'regex:/^\d{6}$/'],
         ]);
         $settings = SunatSetting::query()->firstOrNew(['id' => 1]);

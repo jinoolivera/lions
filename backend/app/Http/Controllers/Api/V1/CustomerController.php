@@ -61,7 +61,7 @@ class CustomerController extends Controller
     {
         $data = $request->validate([
             'operation_key' => ['required', 'string', 'max:100'], 'cash_session_id' => ['required', 'integer', 'exists:cash_sessions,id'],
-            'method' => ['required', 'in:cash,card,transfer,other'], 'amount_cents' => ['required', 'integer', 'min:1', 'max:999999999999'],
+            'method' => ['required', 'in:cash,card,transfer,yape,plin,other'], 'amount_cents' => ['required', 'integer', 'min:1', 'max:999999999999'],
             'reference' => ['nullable', 'string', 'max:120'],
         ]);
         $hash = hash('sha256', json_encode([$customer->id, $data['cash_session_id'], $data['method'], $data['amount_cents'], $data['reference'] ?? null], JSON_THROW_ON_ERROR));

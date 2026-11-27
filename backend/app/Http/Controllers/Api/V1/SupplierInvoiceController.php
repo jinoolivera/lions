@@ -21,7 +21,7 @@ class SupplierInvoiceController extends Controller
     public function pay(Request $request, SupplierInvoice $supplierInvoice): JsonResponse
     {
         $data = $request->validate([
-            'operation_key' => ['required', 'string', 'max:100'], 'method' => ['required', 'in:cash,card,transfer,other'],
+            'operation_key' => ['required', 'string', 'max:100'], 'method' => ['required', 'in:cash,card,transfer,yape,plin,other'],
             'amount_cents' => ['required', 'integer', 'min:1', 'max:999999999999'], 'reference' => ['nullable', 'string', 'max:120'],
         ]);
         $payloadHash = hash('sha256', implode('|', [$supplierInvoice->id, $data['method'], $data['amount_cents'], $data['reference'] ?? '']));

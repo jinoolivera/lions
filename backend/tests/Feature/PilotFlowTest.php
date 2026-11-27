@@ -15,6 +15,29 @@ class PilotFlowTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_walk_in_buyer_can_pay_with_yape_without_customer_registration_or_stock(): void
+    {
+        config()->set('lions.pilot_mode', true);
+        $branch = Branch::query()->where('code', 'LIONS_A')->firstOrFail();
+        $warehouse = Warehouse::query()->where('branch_id', $branch->id)->firstOrFail();
+        $manager = User::factory()->create(['role' => 'manager']);
+        $manager->branches()->attach($branch->id);
+        $this->actingAs($manager, 'web');
+        $product = $this->postJson('/api/v1/products', [
+            'sku' => 'WALKIN-ONE', 'name' => 'Pulsera', 'base_unit' => 'unidad', 'minimum_stock' => 0,
+            'presentations' => [['name' => 'unidad', 'factor_to_base' => 1, 'price_cents' => 1500, 'is_base' => true]],
+        ])->assertCreated()->json('data');
+        $cash = $this->postJson('/api/v1/cash/sessions', ['warehouse_id' => $warehouse->id, 'opening_cents' => 0])->assertCreated()->json('data');
+        $this->postJson('/api/v1/sales', [
+            'operation_key' => 'walkin-yape-1', 'cash_session_id' => $cash['id'],
+            'customer_name' => 'María López', 'requested_document_type' => 'receipt',
+            'lines' => [['product_id' => $product['id'], 'presentation_id' => $product['presentations'][0]['id'], 'quantity' => 1]],
+            'payments' => [['method' => 'yape', 'amount_cents' => 1500]],
+        ])->assertCreated()->assertJsonPath('data.customer_name', 'María López')
+            ->assertJsonPath('data.customer_id', null)->assertJsonPath('data.payments.0.method', 'yape');
+        $this->assertSame(0, (int) \App\Models\CashSession::query()->findOrFail($cash['id'])->expected_cents);
+    }
+
     public function test_quick_freeform_note_is_timestamped_and_scoped_to_its_store(): void
     {
         config()->set('lions.pilot_mode', true);

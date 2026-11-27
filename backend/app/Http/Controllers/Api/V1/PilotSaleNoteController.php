@@ -36,7 +36,7 @@ class PilotSaleNoteController extends Controller
             'quantity' => ['required_with:product_name', 'nullable', 'numeric', 'gt:0', 'max:999999999999'],
             'unit_price_cents' => ['required_with:product_name', 'nullable', 'integer', 'min:1', 'max:999999999999'],
             'customer_name' => ['nullable', 'string', 'max:180'],
-            'payment_method' => ['required_with:product_name', 'nullable', 'in:cash,card,transfer,other'],
+            'payment_method' => ['required_with:product_name', 'nullable', 'in:cash,card,transfer,yape,plin,other'],
             'remarks' => ['nullable', 'string', 'max:500'],
         ]);
         BranchAccess::requireWarehouse($request->user(), $data['warehouse_id']);

@@ -34,9 +34,9 @@ class BranchAccessTest extends TestCase
         ])->assertUnprocessable()->assertJsonValidationErrors('invoice_series');
         $this->patchJson('/api/v1/company', [
             'ruc' => '20123456789', 'legal_name' => 'Lions Import S.A.C.',
-            'trade_name' => 'Lions Import', 'fiscal_address' => 'Lima, Perú', 'ubigeo' => '150101',
+            'trade_name' => 'Lions Import', 'fiscal_address' => 'Lima, Perú', 'phone' => '987329125', 'ubigeo' => '150101',
         ])->assertOk()->assertJsonPath('data.ruc', '20123456789');
-        $this->getJson('/api/v1/company')->assertOk()->assertJsonPath('data.legal_name', 'Lions Import S.A.C.');
+        $this->getJson('/api/v1/company')->assertOk()->assertJsonPath('data.legal_name', 'Lions Import S.A.C.')->assertJsonPath('data.phone', '987329125');
         $this->postJson('/api/v1/store-users', [
             'name' => 'Caja B', 'email' => 'caja-b@example.com', 'password' => 'test-password-123',
             'role' => 'cashier', 'branch_ids' => [$branch->id],

@@ -20,7 +20,7 @@ function SaleTicketDetail({ sale, warehouse, onTicket }) {
             <span><strong>{line.product_name_snapshot}</strong><small>{line.presentation_name_snapshot} · {Number(line.quantity)} × {money(line.unit_price_cents)}</small>{Number(line.discount_cents) > 0 && <small>Descuento {money(line.discount_cents)}</small>}</span>
             <strong>{money(line.line_total_cents)}</strong>
         </div>)}</div>
-        <div className="sales-workspace-payments"><strong>Pagos</strong>{sale.payments?.length ? sale.payments.map((payment) => <span key={payment.id}>{({ cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', other: 'Otro' })[payment.method] || payment.method}: {money(payment.amount_cents)}</span>) : <span>Sin pagos registrados</span>}</div>
+        <div className="sales-workspace-payments"><strong>Pagos</strong>{sale.payments?.length ? sale.payments.map((payment) => <span key={payment.id}>{({ cash: 'Efectivo', card: 'Tarjeta', transfer: 'Transferencia', yape: 'Yape', plin: 'Plin', other: 'Otro' })[payment.method] || payment.method}: {money(payment.amount_cents)}</span>) : <span>Sin pagos registrados</span>}</div>
         <div className="sales-workspace-ticket-actions"><strong>Total {money(sale.total_cents)}</strong><button type="button" className="button" onClick={() => onTicket(sale)}>🧾 Ver ticket, imprimir o compartir PDF</button></div>
     </div>;
 }

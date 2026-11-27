@@ -23,6 +23,7 @@ export default function StoreSettings({ branches, company, users, saveBranch, sa
                 <div className="field"><label>Nombre comercial</label><input name="trade_name" maxLength="180" defaultValue={company.trade_name || ''} /></div>
                 <div className="field"><label>Ubigeo</label><input name="ubigeo" inputMode="numeric" pattern="[0-9]{6}" maxLength="6" defaultValue={company.ubigeo || ''} /></div>
                 <div className="field store-wide"><label>Dirección fiscal</label><input name="fiscal_address" maxLength="240" defaultValue={company.fiscal_address || ''} /></div>
+                <div className="field store-wide"><label>Teléfono de contacto</label><input name="phone" type="tel" maxLength="40" defaultValue={company.phone || ''} /></div>
                 <div className="store-wide"><button className="button">Guardar datos fiscales</button></div>
             </form>}
         </section>

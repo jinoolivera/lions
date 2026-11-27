@@ -170,12 +170,12 @@ tbody tr:hover{background:#fcfaf5}
   .field small{font-size:13px;line-height:1.45}
   .form-grid{grid-template-columns:1fr;gap:16px}
   .field.full{grid-column:auto}
-  .modal-backdrop{padding:0;place-items:stretch;align-items:end}
-  .modal{width:100%;max-height:94dvh;border-radius:20px 20px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
+  .modal-backdrop{padding:0;place-items:stretch;align-items:end;z-index:100}
+  .modal{width:100%;max-height:calc(100dvh - env(safe-area-inset-top));min-height:0;border-radius:20px 20px 0 0;display:flex;flex-direction:column;padding-bottom:env(safe-area-inset-bottom)}
   .modal-head{flex:none;padding:17px 18px}
   .modal-head h2{font-size:20px;line-height:1.3}
-  .modal-body{max-height:none;flex:1;overflow:auto;padding:18px}
-  .modal-foot{flex:none;padding:14px 18px;gap:10px}
+  .modal-body{max-height:none;min-height:0;flex:1;overflow:auto;padding:18px}
+  .modal-foot{flex:none;position:relative;z-index:1;padding:14px 18px;gap:10px;box-shadow:0 -4px 16px #17130d12}
   .modal-foot>.button{flex:1;min-height:48px}
   .alert,.toast{font-size:15px;line-height:1.45}
   .tpv-page{gap:12px;margin:12px 0 18px}
