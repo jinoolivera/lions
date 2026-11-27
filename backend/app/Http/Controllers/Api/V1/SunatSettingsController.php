@@ -59,7 +59,9 @@ class SunatSettingsController extends Controller
             'receipt_series' => ['sometimes', 'required', 'regex:/^B[A-Z0-9]{3}$/'],
             'notification_email' => ['nullable', 'email', 'max:255'],
             'sending_enabled' => ['required', 'boolean'],
-            'certificate' => ['nullable', 'file', 'mimes:p12,pfx', 'max:2048'],
+            // SUNAT P12 files may be reported as application/octet-stream by fileinfo.
+            // Check the extension here; openssl_pkcs12_read below verifies the actual contents.
+            'certificate' => ['nullable', 'file', 'extensions:p12,pfx', 'max:2048'],
             'certificate_password' => ['nullable', 'string', 'max:255'],
         ]);
 
