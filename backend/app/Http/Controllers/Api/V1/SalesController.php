@@ -113,6 +113,7 @@ class SalesController extends Controller
 
     public function registerExternalDocument(Request $request, Sale $sale): JsonResponse
     {
+        BranchAccess::requireWarehouse($request->user(), $sale->warehouse_id);
         abort_if(in_array($sale->status, ['cancelled', 'returned'], true), 409, 'No se puede vincular un comprobante a una venta anulada o devuelta.');
         $settings = SunatSetting::query()->whereKey(1)->first();
         abort_unless($settings?->billing_mode === 'manual', 409, 'El modo de facturación no está configurado para registro manual externo.');
@@ -175,6 +176,7 @@ class SalesController extends Controller
 
     public function issueSunatDocument(Request $request, Sale $sale, SunatCpeService $service): JsonResponse
     {
+        BranchAccess::requireWarehouse($request->user(), $sale->warehouse_id);
         $data = $request->validate(['document_type' => ['required', 'in:invoice,receipt']]);
 
         return response()->json(['data' => $service->issueSale($sale, $data['document_type'], $request->user())], 201);
@@ -183,6 +185,7 @@ class SalesController extends Controller
     public function downloadSunatDocument(Request $request, SaleDocument $document, string $kind, SunatCpeService $service)
     {
         abort_unless(in_array($kind, ['xml', 'cdr'], true), 404);
+        BranchAccess::requireWarehouse($request->user(), $document->sale->warehouse_id);
         $contents = $service->download($document, $kind);
         $name = $document->series.'-'.$document->number.($kind === 'xml' ? '.xml' : '-CDR.xml');
 

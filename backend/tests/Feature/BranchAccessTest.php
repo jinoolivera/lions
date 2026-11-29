@@ -102,7 +102,8 @@ class BranchAccessTest extends TestCase
             'operation_key' => 'branch-b-sale-001', 'cash_session_id' => $session['id'],
             'lines' => [['product_id' => $product->id, 'presentation_id' => $presentation->id, 'quantity' => 1]],
             'payments' => [['method' => 'cash', 'amount_cents' => 1000]],
-        ])->assertCreated()->assertJsonPath('data.warehouse_id', $warehouseB->id)->json('data');
+        ])->assertCreated()->assertJsonPath('data.warehouse_id', $warehouseB->id)
+            ->assertJsonPath('data.requested_document_type', 'receipt')->json('data');
         $this->getJson('/api/v1/sales')->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.id', $sale['id']);
         $this->getJson('/api/v1/sales/archive')->assertOk()->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $sale['id']);
@@ -110,6 +111,14 @@ class BranchAccessTest extends TestCase
         $this->getJson('/api/v1/sales/'.$sale['id'])->assertOk()->assertJsonPath('data.id', $sale['id']);
         $this->getJson('/api/v1/sales/'.$otherSale->id)->assertForbidden();
         $this->patchJson('/api/v1/sales/'.$otherSale->id.'/billing', ['requested_document_type' => 'receipt', 'customer_id' => null])->assertForbidden();
+        $this->postJson('/api/v1/sales/'.$otherSale->id.'/sunat-document', ['document_type' => 'receipt'])->assertForbidden();
+        $this->postJson('/api/v1/sales/'.$otherSale->id.'/external-document', [])->assertForbidden();
+        $otherDocument = $otherSale->documents()->create([
+            'user_id' => $cashier->id, 'document_type' => 'receipt', 'series' => 'B001', 'number' => '900',
+            'issue_date' => now()->toDateString(), 'total_cents' => 1000, 'issued_via' => 'see_contributor',
+            'environment' => 'beta', 'status' => 'accepted',
+        ]);
+        $this->getJson('/api/v1/sales/documents/'.$otherDocument->id.'/xml')->assertForbidden();
         $this->getJson('/api/v1/sales?warehouse_id='.$warehouseA->id)->assertForbidden();
         $this->getJson('/api/v1/sales/'.$sale['id'].'/ticket/link')->assertOk();
         $this->getJson('/api/v1/sales/'.$otherSale->id.'/ticket/link')->assertForbidden();

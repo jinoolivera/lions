@@ -23,11 +23,12 @@ class SalesService
 
     public function create(array $data, int $userId, bool $inventoryAlreadyConsumed = false): Sale
     {
+        $documentType = $data['requested_document_type'] ?? 'receipt';
         $normalized = $data;
         $normalized['customer_id'] = isset($data['customer_id']) ? (int) $data['customer_id'] : null;
         $normalized['price_list'] = $data['price_list'] ?? 'retail';
         $normalized['warehouse_location_id'] = $data['warehouse_location_id'] ?? null;
-        $normalized['requested_document_type'] = $data['requested_document_type'] ?? null;
+        $normalized['requested_document_type'] = $documentType;
         $normalized['pilot_note_id'] = $data['pilot_note_id'] ?? null;
         $normalized['lines'] = collect($data['lines'])->map(fn ($line) => [
             'product_id' => (int) $line['product_id'], 'presentation_id' => (int) $line['presentation_id'], 'quantity' => (string) $line['quantity'], 'discount_cents' => (int) ($line['discount_cents'] ?? 0), 'unit_price_cents' => isset($line['unit_price_cents']) ? (int) $line['unit_price_cents'] : null,
@@ -37,7 +38,7 @@ class SalesService
         ])->all();
         $payloadHash = hash('sha256', json_encode($normalized, JSON_THROW_ON_ERROR));
 
-        return DB::transaction(function () use ($data, $userId, $payloadHash, $inventoryAlreadyConsumed): Sale {
+        return DB::transaction(function () use ($data, $userId, $payloadHash, $inventoryAlreadyConsumed, $documentType): Sale {
             $existing = Sale::query()->where('operation_key', $data['operation_key'])->first();
             if ($existing) {
                 if (! hash_equals($existing->payload_hash, $payloadHash)) {
@@ -109,10 +110,10 @@ class SalesService
                 throw ValidationException::withMessages(['payments' => 'La suma de pagos excede el total de la venta.']);
             }
             $credit = $total - $paid;
-            if (($data['requested_document_type'] ?? null) === 'invoice' && ($customer?->tax_id_type !== 'ruc' || ! preg_match('/^\d{11}$/', (string) $customer?->tax_id))) {
+            if ($documentType === 'invoice' && ($customer?->tax_id_type !== 'ruc' || ! preg_match('/^\d{11}$/', (string) $customer?->tax_id))) {
                 throw ValidationException::withMessages(['customer_id' => 'Para solicitar factura selecciona un cliente con RUC de 11 dígitos.']);
             }
-            if (($data['requested_document_type'] ?? null) === 'receipt' && $total > 70000 && (! $customer?->tax_id || ! $customer?->name)) {
+            if ($documentType === 'receipt' && $total > 70000 && (! $customer?->tax_id || ! $customer?->name)) {
                 throw ValidationException::withMessages(['customer_id' => 'La boleta mayor a S/ 700 requiere un cliente identificado.']);
             }
             if ($credit > 0 && $customer === null) {
@@ -134,7 +135,7 @@ class SalesService
                 'customer_name' => $customer?->name ?? ($data['customer_name'] ?? null), 'subtotal_cents' => $subtotal,
                 'total_cents' => $total, 'paid_cents' => $paid, 'status' => $credit > 0 ? 'open' : 'completed', 'sold_at' => now(),
                 'due_date' => $credit > 0 ? ($data['due_date'] ?? null) : null,
-                'requested_document_type' => $data['requested_document_type'] ?? null,
+                'requested_document_type' => $documentType,
             ]);
             $branch->increment('next_ticket_number');
             foreach ($computed as $index => $row) {
