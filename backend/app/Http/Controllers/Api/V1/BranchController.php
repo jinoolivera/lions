@@ -31,6 +31,7 @@ class BranchController extends Controller
             'address' => ['nullable', 'string', 'max:240'],
             'invoice_series' => ['sometimes', 'required', 'regex:/^F[A-Z0-9]{3}$/', Rule::unique('branches', 'invoice_series')->ignore($branch->id)],
             'receipt_series' => ['sometimes', 'required', 'regex:/^B[A-Z0-9]{3}$/', Rule::unique('branches', 'receipt_series')->ignore($branch->id)],
+            'sunat_establishment_code' => ['sometimes', 'required', 'regex:/^[0-9]{4}$/'],
         ]);
         DB::transaction(function () use ($branch, $data): void {
             $locked = Branch::query()->lockForUpdate()->findOrFail($branch->id);

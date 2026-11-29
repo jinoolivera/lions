@@ -8,10 +8,13 @@ use App\Models\Sale;
 use App\Models\SaleDocument;
 use App\Models\SaleDocumentAdjustment;
 use App\Models\SunatSetting;
+use App\Services\SaleDocumentPdf;
+use App\Support\BranchAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -26,7 +29,7 @@ class SaleDocumentWorkflowController extends Controller
 
         $updated = DB::transaction(function () use ($sale, $data): Sale {
             $sale = Sale::query()->lockForUpdate()->findOrFail($sale->id);
-            if (in_array($sale->status, ['cancelled', 'returned'], true) || $sale->documents()->exists()) {
+            if (in_array($sale->status, ['cancelled', 'returned'], true) || $sale->documents()->where('status', '!=', 'rejected')->exists()) {
                 throw new ConflictHttpException('Los datos de facturación no se pueden cambiar después de emitir o anular la venta.');
             }
             $customer = $data['customer_id'] ? Customer::query()->where('is_active', true)->findOrFail($data['customer_id']) : null;
@@ -120,13 +123,40 @@ class SaleDocumentWorkflowController extends Controller
         return response()->json(['data' => $document->fresh()]);
     }
 
-    public function downloadPdf(Sale $sale, SaleDocument $document)
+    public function downloadPdf(Request $request, Sale $sale, SaleDocument $document, SaleDocumentPdf $pdf)
     {
-        abort_unless((int) $document->sale_id === (int) $sale->id && $document->pdf_path, 404);
+        BranchAccess::requireWarehouse($request->user(), $sale->warehouse_id);
+        abort_unless((int) $document->sale_id === (int) $sale->id, 404);
+        if ($document->issued_via === 'see_contributor') {
+            return response($pdf->render($document), 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'inline; filename="'.$document->series.'-'.$document->number.'.pdf"',
+                'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+        abort_unless($document->pdf_path, 404);
 
         return Storage::disk('local')->download($document->pdf_path, $document->series.'-'.$document->number.'.pdf', [
             'Content-Type' => 'application/pdf', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
         ]);
+    }
+
+    public function emailPdf(Request $request, Sale $sale, SaleDocument $document, SaleDocumentPdf $pdf): JsonResponse
+    {
+        BranchAccess::requireWarehouse($request->user(), $sale->warehouse_id);
+        abort_unless((int) $document->sale_id === (int) $sale->id, 404);
+        $data = $request->validate(['email' => ['required', 'email', 'max:254']]);
+        abort_unless(config('mail.default') === 'resend' && config('services.resend.key'), 503, 'Configura Resend antes de enviar comprobantes.');
+        abort_unless($document->has_pdf, 409, 'El PDF del comprobante no está disponible.');
+        $attachment = $document->issued_via === 'see_contributor'
+            ? $pdf->render($document)
+            : Storage::disk('local')->get($document->pdf_path);
+        Mail::raw('Adjuntamos '.($document->document_type === 'invoice' ? 'la factura' : 'la boleta').' '.$document->series.'-'.$document->number.'.', function ($message) use ($data, $document, $attachment) {
+            $message->to($data['email'])->subject('Comprobante '.$document->series.'-'.$document->number.' · U.LIONS')
+                ->attachData($attachment, $document->series.'-'.$document->number.'.pdf', ['mime' => 'application/pdf']);
+        });
+
+        return response()->json(['message' => 'Comprobante enviado por correo.']);
     }
 
     public function downloadAdjustmentPdf(Sale $sale, SaleDocument $document, SaleDocumentAdjustment $adjustment)

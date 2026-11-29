@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Branch extends Model
 {
-    protected $fillable = ['name', 'address', 'invoice_series', 'receipt_series', 'is_active'];
+    protected $fillable = ['name', 'address', 'invoice_series', 'receipt_series', 'sunat_establishment_code', 'is_active'];
 
     protected function casts(): array { return ['is_active' => 'boolean']; }
 

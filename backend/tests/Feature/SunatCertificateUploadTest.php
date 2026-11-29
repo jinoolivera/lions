@@ -50,6 +50,15 @@ class SunatCertificateUploadTest extends TestCase
         $this->assertDatabaseMissing('sunat_settings', ['id' => 1]);
     }
 
+    public function test_production_integrated_emission_requires_real_credentials_and_beta_acceptances(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']), 'web');
+        $this->postJson('/api/v1/sunat/settings', [
+            ...$this->settings(), 'environment' => 'production', 'billing_mode' => 'integrated',
+            'sending_enabled' => true,
+        ])->assertUnprocessable()->assertJsonValidationErrors('sending_enabled');
+    }
+
     private function settings(): array
     {
         return [

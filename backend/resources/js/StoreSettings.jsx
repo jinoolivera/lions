@@ -10,6 +10,7 @@ export default function StoreSettings({ branches, company, users, saveBranch, sa
                 <div className="field"><label>Dirección de la tienda</label><input name="address" defaultValue={branch.address || ''} maxLength="240" placeholder="Dirección comercial" /></div>
                 <div className="field"><label>Serie de factura</label><input name="invoice_series" defaultValue={branch.invoice_series} pattern="F[A-Z0-9]{3}" maxLength="4" required /></div>
                 <div className="field"><label>Serie de boleta</label><input name="receipt_series" defaultValue={branch.receipt_series} pattern="B[A-Z0-9]{3}" maxLength="4" required /></div>
+                <div className="field"><label>Código de establecimiento SUNAT</label><input name="sunat_establishment_code" defaultValue={branch.sunat_establishment_code || '0000'} pattern="[0-9]{4}" inputMode="numeric" maxLength="4" required /><small>Usa el código de local anexo declarado en SUNAT. 0000 corresponde al domicilio fiscal.</small></div>
                 <div className="field"><label>Serie de ticket interno</label><input value={branch.ticket_series || '—'} readOnly /><small>Próximo número: {String(branch.next_ticket_number || 1).padStart(8, '0')}</small></div>
                 <small>Próximos números Beta: factura {branch.next_invoice_beta} · boleta {branch.next_receipt_beta}. Cambiar a una serie nueva reinicia el correlativo de esa serie.</small>
                 <small>{branch.warehouses?.map((warehouse) => warehouse.name).join(' · ')}</small>

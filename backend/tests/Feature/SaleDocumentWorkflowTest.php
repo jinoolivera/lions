@@ -12,6 +12,8 @@ use App\Models\Warehouse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Crypt;
 use Tests\TestCase;
 
 class SaleDocumentWorkflowTest extends TestCase
@@ -35,11 +37,23 @@ class SaleDocumentWorkflowTest extends TestCase
         $saleId = $sale['id'];
         $this->patchJson("/api/v1/sales/{$saleId}/billing", ['requested_document_type' => 'invoice', 'customer_id' => null])->assertUnprocessable();
         $this->patchJson("/api/v1/sales/{$saleId}/billing", ['requested_document_type' => 'invoice', 'customer_id' => $customer->id])->assertOk()->assertJsonPath('data.requested_document_type', 'invoice');
-        Sale::query()->findOrFail($saleId)->documents()->create([
+        Storage::disk('local')->put('sunat/test.xml.enc', Crypt::encryptString('<Invoice><Signature><DigestValue>test-digest</DigestValue></Signature></Invoice>'));
+        $beta = Sale::query()->findOrFail($saleId)->documents()->create([
             'user_id' => auth()->id(), 'document_type' => 'invoice', 'series' => $warehouse->branch->invoice_series,
             'number' => '101', 'issue_date' => now()->toDateString(), 'total_cents' => 2000,
             'issued_via' => 'see_contributor', 'environment' => 'beta', 'status' => 'accepted',
+            'issuer_snapshot' => ['ruc' => '20613435761', 'legal_name' => 'U. LIONS IMPORT E.I.R.L.', 'trade_name' => 'U.LIONS', 'fiscal_address' => 'JR. PUNO 860'],
+            'customer_snapshot' => ['name' => $customer->name, 'tax_id_type' => 'ruc', 'tax_id' => $customer->tax_id],
+            'tax_base_cents' => 1695, 'igv_cents' => 305,
+            'xml_path' => 'sunat/test.xml.enc',
         ]);
+        $this->getJson("/api/v1/sales/{$saleId}/documents/{$beta->id}/pdf")
+            ->assertOk()->assertHeader('content-type', 'application/pdf')
+            ->assertSee('%PDF', false);
+        $this->getJson("/api/v1/sales/{$saleId}")->assertJsonPath('data.documents.0.has_pdf', true);
+        config(['mail.default' => 'resend', 'services.resend.key' => 'test-key']);
+        Mail::shouldReceive('raw')->once();
+        $this->postJson("/api/v1/sales/{$saleId}/documents/{$beta->id}/email", ['email' => 'comprador@example.com'])->assertOk();
         $this->getJson('/api/v1/sales/archive?document=pending')->assertOk()->assertJsonPath('meta.total', 1);
 
         $document = $this->postJson("/api/v1/sales/{$saleId}/external-document", [

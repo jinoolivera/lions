@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\CashSession;
 use App\Models\Sale;
+use App\Models\SaleDocument;
 use App\Models\SalePayment;
 use App\Models\SunatSetting;
 use App\Services\SaleReturnService;

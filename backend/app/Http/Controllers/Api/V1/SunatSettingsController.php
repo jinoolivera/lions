@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
 use App\Models\SunatSetting;
+use App\Models\SaleDocument;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -102,15 +103,15 @@ class SunatSettingsController extends Controller
         }
 
         if ($request->boolean('sending_enabled')) {
-            if ($settings->environment === 'production' && $settings->billing_mode === 'integrated') {
-                throw ValidationException::withMessages(['sending_enabled' => 'La emisión integrada en Producción está bloqueada hasta completar la homologación de Lions.']);
-            }
             $basicIssuerDataMissing = ! $settings->ruc || ! $settings->legal_name || ! $settings->fiscal_address || ! $settings->ubigeo;
             $productionCredentialsMissing = $settings->environment === 'production' && (! $settings->sol_user || ! $settings->sol_password || ! $settings->certificate_path);
             if ($basicIssuerDataMissing || $productionCredentialsMissing) {
                 throw ValidationException::withMessages(['sending_enabled' => $settings->environment === 'beta'
                     ? 'Para probar en Beta registra RUC, razón social, domicilio fiscal y ubigeo. El certificado no necesita estar registrado en SUNAT; Beta usará uno temporal para firmar.'
                     : 'Producción requiere RUC, razón social, domicilio fiscal, ubigeo, usuario SOL secundario y certificado digital.']);
+            }
+            if ($settings->environment === 'production' && $settings->billing_mode === 'integrated' && ! $this->hasBetaAcceptanceForBothTypes($settings->ruc)) {
+                throw ValidationException::withMessages(['sending_enabled' => 'Antes de activar Producción, envía una factura y una boleta en Beta y verifica que ambas reciban CDR aceptado para este RUC.']);
             }
         }
 
@@ -176,6 +177,18 @@ class SunatSettingsController extends Controller
                 : (bool) ($settings?->ruc && $settings?->legal_name && $settings?->fiscal_address && $settings?->ubigeo && $settings?->sol_user && $settings?->sol_password && $settings?->certificate_path),
             'igv_rate' => $settings?->igv_rate ?? '18.00',
             'beta_certificate_optional' => true,
+            'production_tested' => $this->hasBetaAcceptanceForBothTypes($settings?->ruc),
         ];
+    }
+
+    private function hasBetaAcceptanceForBothTypes(?string $ruc): bool
+    {
+        if (! $ruc) {
+            return false;
+        }
+
+        return collect(['invoice', 'receipt'])->every(fn (string $type) => SaleDocument::query()
+            ->where('environment', 'beta')->where('document_type', $type)->where('status', 'accepted')
+            ->where('issuer_snapshot->ruc', $ruc)->exists());
     }
 }

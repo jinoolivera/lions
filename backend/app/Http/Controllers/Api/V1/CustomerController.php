@@ -15,9 +15,13 @@ use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
 class CustomerController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $customers = Customer::query()->where('is_active', true)->orderBy('name')->limit(500)->get()->map(function (Customer $customer): array {
+        $search = trim((string) $request->query('q', ''));
+        abort_if(mb_strlen($search) > 80, 422, 'La búsqueda es demasiado larga.');
+        $customers = Customer::query()->where('is_active', true)
+            ->when($search !== '', fn ($query) => $query->where(fn ($match) => $match->where('name', 'like', '%'.$search.'%')->orWhere('tax_id', 'like', '%'.$search.'%')))
+            ->orderBy('name')->limit($search === '' ? 500 : 40)->get()->map(function (Customer $customer): array {
             $customer->setAttribute('outstanding_cents', (int) $customer->sales()->whereColumn('total_cents', '>', 'paid_cents')->selectRaw('SUM(total_cents - paid_cents) as aggregate')->value('aggregate'));
             return $customer->toArray();
         });

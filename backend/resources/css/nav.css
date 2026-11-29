@@ -287,6 +287,14 @@ tbody tr:hover{background:#fcfaf5}
 .sales-workspace-form label { display: grid; gap: 5px; }
 .sales-workspace-form label input { max-width: 100%; }
 .sales-workspace-form input[type="file"] { display: block; width: 100%; min-width: 0; }
+.cpe-billing-flow { display: grid; gap: 12px; padding: 18px 0; border-top: 1px solid #e8e9e2; }
+.cpe-billing-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.cpe-billing-fields label { display: grid; gap: 5px; font-weight: 600; }
+.cpe-billing-fields input, .cpe-billing-fields select { min-height: 44px; padding: 10px 12px; border: 1px solid #dce3dc; border-radius: 10px; background: #fff; font: inherit; min-width: 0; width: 100%; }
+.cpe-billing-flow > small { color: #68776c; }
+.cpe-document-delivery { display: grid; gap: 10px; margin-top: 12px; }
+.cpe-document-delivery form { display: flex; flex-wrap: wrap; gap: 10px; }
+.cpe-document-delivery input { flex: 1 1 220px; min-height: 44px; padding: 10px 12px; border: 1px solid #dce3dc; border-radius: 10px; font: inherit; }
 @media (max-width: 700px) {
   .sales-workspace-dialog { max-height: 94dvh; }
   .sales-workspace-filters { padding: 14px; }

@@ -99,6 +99,7 @@ Route::middleware(['auth:sanctum', 'branch.staff'])->prefix('v1')->group(functio
     Route::post('/sales/{sale}/documents/{document}/adjustments', [SaleDocumentWorkflowController::class, 'registerAdjustment']);
     Route::post('/sales/{sale}/documents/{document}/pdf', [SaleDocumentWorkflowController::class, 'attachPdf']);
     Route::get('/sales/{sale}/documents/{document}/pdf', [SaleDocumentWorkflowController::class, 'downloadPdf']);
+    Route::post('/sales/{sale}/documents/{document}/email', [SaleDocumentWorkflowController::class, 'emailPdf'])->middleware('throttle:10,1');
     Route::get('/sales/{sale}/documents/{document}/adjustments/{adjustment}/pdf', [SaleDocumentWorkflowController::class, 'downloadAdjustmentPdf']);
     Route::post('/sales/{sale}/shipments', [DirectSaleShipmentController::class, 'prepare']);
     Route::post('/sales/{sale}/shipments/{shipment}/dispatch', [DirectSaleShipmentController::class, 'dispatch']);
