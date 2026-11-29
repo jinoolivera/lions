@@ -3,18 +3,21 @@
 namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Models\CashSession;
 use App\Models\Customer;
 use App\Models\Sale;
 use App\Models\SaleDocument;
 use App\Models\SaleDocumentAdjustment;
 use App\Models\SunatSetting;
 use App\Services\SaleDocumentPdf;
+use App\Services\SaleReturnService;
+use App\Services\SunatCpeService;
 use App\Support\BranchAccess;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpKernel\Exception\ConflictHttpException;
 
@@ -45,7 +48,7 @@ class SaleDocumentWorkflowController extends Controller
 
             $sale->forceFill([
                 'customer_id' => $customer?->id,
-                'customer_name' => $customer?->name,
+                'customer_name' => $customer?->name ?? ($sale->customer_id ? null : $sale->customer_name),
                 'requested_document_type' => $data['requested_document_type'],
             ])->save();
 
@@ -159,9 +162,95 @@ class SaleDocumentWorkflowController extends Controller
         return response()->json(['message' => 'Comprobante enviado por correo.']);
     }
 
-    public function downloadAdjustmentPdf(Sale $sale, SaleDocument $document, SaleDocumentAdjustment $adjustment)
+    public function issueCreditNote(Request $request, Sale $sale, SaleDocument $document, SunatCpeService $sunat, SaleReturnService $returns): JsonResponse
     {
-        abort_unless((int) $document->sale_id === (int) $sale->id && (int) $adjustment->sale_document_id === (int) $document->id && $adjustment->pdf_path, 404);
+        BranchAccess::requireWarehouse($request->user(), $sale->warehouse_id);
+        abort_unless((int) $document->sale_id === (int) $sale->id, 404);
+        abort_unless(in_array($request->user()->role, ['admin', 'manager'], true), 403, 'Solo gerencia o administración pueden anular comprobantes.');
+        $data = $request->validate([
+            'operation_key' => ['required', 'string', 'max:100'],
+            'reason_code' => ['required', 'in:'.implode(',', array_keys(SunatCpeService::CREDIT_NOTE_REASONS))],
+            'reason' => ['required', 'string', 'min:5', 'max:250'],
+            'refund_method' => ['nullable', 'in:cash,card,transfer,yape,plin,other'],
+            'cash_session_id' => ['nullable', 'integer', 'exists:cash_sessions,id'],
+        ]);
+        $saleStillOpen = ! in_array($sale->status, ['cancelled', 'returned'], true);
+        if ($saleStillOpen) {
+            $this->assertRefundIsPossible($sale, $data);
+        }
+
+        $note = $sunat->issueCreditNote($document, $data['reason_code'], $data['reason'], $request->user());
+        if ($note->status !== 'accepted') {
+            return response()->json(['data' => $note, 'sale_cancelled' => false, 'message' => 'SUNAT rechazó la nota de crédito: '.($note->sunat_message ?: $note->status).'. La venta no se anuló.'], 201);
+        }
+        if (! $saleStillOpen) {
+            return response()->json(['data' => $note, 'sale_cancelled' => true, 'message' => 'Nota de crédito '.$note->series.'-'.$note->number.' aceptada por SUNAT.'], 201);
+        }
+
+        try {
+            $saleReturn = $returns->create($sale, [
+                'operation_key' => $data['operation_key'],
+                'reason' => 'Nota de crédito '.$note->series.'-'.$note->number.': '.trim($data['reason']),
+                'refund_method' => $data['refund_method'] ?? null,
+                'cash_session_id' => $data['cash_session_id'] ?? null,
+            ], (int) $request->user()->id, true);
+            $note->forceFill(['sale_return_id' => $saleReturn->id])->save();
+        } catch (ValidationException|ConflictHttpException $exception) {
+            $detail = $exception instanceof ValidationException ? collect($exception->errors())->flatten()->implode(' ') : $exception->getMessage();
+
+            return response()->json(['data' => $note, 'sale_cancelled' => false, 'message' => 'Nota de crédito '.$note->series.'-'.$note->number.' aceptada, pero la venta no se pudo anular: '.$detail.' Usa «Anular venta» para completar la devolución.'], 201);
+        }
+
+        return response()->json(['data' => $note->fresh(), 'sale_cancelled' => true, 'message' => 'Nota de crédito '.$note->series.'-'.$note->number.' aceptada por SUNAT. La venta quedó anulada y el stock fue reingresado.'], 201);
+    }
+
+    /**
+     * Checks the refund prerequisites before SUNAT is contacted, so an accepted note is not left without its sale cancellation.
+     *
+     * @param  array{refund_method?: ?string, cash_session_id?: ?int}  $data
+     */
+    private function assertRefundIsPossible(Sale $sale, array $data): void
+    {
+        $refund = (int) $sale->paid_cents;
+        if ($refund < 1) {
+            return;
+        }
+        if (empty($data['refund_method'])) {
+            throw ValidationException::withMessages(['refund_method' => 'Indica cómo se devolverá el importe ya cobrado.']);
+        }
+        if ($data['refund_method'] !== 'cash') {
+            return;
+        }
+        $session = CashSession::query()->where('status', 'open')->where('warehouse_id', $sale->warehouse_id)->find($data['cash_session_id'] ?? null);
+        if (! $session) {
+            throw ValidationException::withMessages(['cash_session_id' => 'Abre caja en el almacén de la venta para devolver efectivo.']);
+        }
+        if ((int) $session->expected_cents < $refund) {
+            throw ValidationException::withMessages(['refund_method' => 'El efectivo esperado en caja no cubre la devolución.']);
+        }
+    }
+
+    public function downloadAdjustmentFile(Request $request, Sale $sale, SaleDocument $document, SaleDocumentAdjustment $adjustment, string $kind, SunatCpeService $sunat)
+    {
+        BranchAccess::requireWarehouse($request->user(), $sale->warehouse_id);
+        abort_unless((int) $document->sale_id === (int) $sale->id && (int) $adjustment->sale_document_id === (int) $document->id, 404);
+        $name = $adjustment->series.'-'.$adjustment->number.($kind === 'xml' ? '.xml' : '-CDR.xml');
+
+        return response($sunat->downloadAdjustment($adjustment, $kind), 200, ['Content-Type' => 'application/xml; charset=UTF-8', 'Content-Disposition' => 'attachment; filename="'.$name.'"']);
+    }
+
+    public function downloadAdjustmentPdf(Request $request, Sale $sale, SaleDocument $document, SaleDocumentAdjustment $adjustment, SaleDocumentPdf $pdf)
+    {
+        BranchAccess::requireWarehouse($request->user(), $sale->warehouse_id);
+        abort_unless((int) $document->sale_id === (int) $sale->id && (int) $adjustment->sale_document_id === (int) $document->id, 404);
+        if ($adjustment->issued_via === 'see_contributor') {
+            return response($pdf->renderCreditNote($adjustment), 200, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'inline; filename="'.$adjustment->series.'-'.$adjustment->number.'.pdf"',
+                'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+        abort_unless($adjustment->pdf_path, 404);
 
         return Storage::disk('local')->download($adjustment->pdf_path, $adjustment->series.'-'.$adjustment->number.'.pdf', [
             'Content-Type' => 'application/pdf', 'Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff',

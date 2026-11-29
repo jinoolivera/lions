@@ -11,9 +11,9 @@ use App\Models\User;
 use App\Models\Warehouse;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class SaleDocumentWorkflowTest extends TestCase
@@ -35,6 +35,8 @@ class SaleDocumentWorkflowTest extends TestCase
         $this->postJson('/api/v1/sales', $base + ['operation_key' => 'invalid-invoice', 'requested_document_type' => 'invoice'])->assertUnprocessable();
         $sale = $this->postJson('/api/v1/sales', $base + ['operation_key' => 'valid-sale', 'requested_document_type' => 'receipt'])->assertCreated()->json('data');
         $saleId = $sale['id'];
+        Sale::query()->whereKey($saleId)->update(['customer_name' => 'Nombre anotado en TPV']);
+        $this->patchJson("/api/v1/sales/{$saleId}/billing", ['requested_document_type' => 'receipt', 'customer_id' => null])->assertOk()->assertJsonPath('data.customer_name', 'Nombre anotado en TPV');
         $this->patchJson("/api/v1/sales/{$saleId}/billing", ['requested_document_type' => 'invoice', 'customer_id' => null])->assertUnprocessable();
         $this->patchJson("/api/v1/sales/{$saleId}/billing", ['requested_document_type' => 'invoice', 'customer_id' => $customer->id])->assertOk()->assertJsonPath('data.requested_document_type', 'invoice');
         Storage::disk('local')->put('sunat/test.xml.enc', Crypt::encryptString('<Invoice><Signature><DigestValue>test-digest</DigestValue></Signature></Invoice>'));

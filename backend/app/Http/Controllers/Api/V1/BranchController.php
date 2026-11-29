@@ -31,18 +31,33 @@ class BranchController extends Controller
             'address' => ['nullable', 'string', 'max:240'],
             'invoice_series' => ['sometimes', 'required', 'regex:/^F[A-Z0-9]{3}$/', Rule::unique('branches', 'invoice_series')->ignore($branch->id)],
             'receipt_series' => ['sometimes', 'required', 'regex:/^B[A-Z0-9]{3}$/', Rule::unique('branches', 'receipt_series')->ignore($branch->id)],
+            'invoice_credit_series' => ['sometimes', 'required', 'regex:/^F[A-Z0-9]{3}$/', 'different:invoice_series', Rule::unique('branches', 'invoice_credit_series')->ignore($branch->id)],
+            'receipt_credit_series' => ['sometimes', 'required', 'regex:/^B[A-Z0-9]{3}$/', 'different:receipt_series', Rule::unique('branches', 'receipt_credit_series')->ignore($branch->id)],
             'sunat_establishment_code' => ['sometimes', 'required', 'regex:/^[0-9]{4}$/'],
         ]);
         DB::transaction(function () use ($branch, $data): void {
             $locked = Branch::query()->lockForUpdate()->findOrFail($branch->id);
             foreach (['invoice', 'receipt'] as $kind) {
                 $column = $kind.'_series';
-                if (! isset($data[$column]) || $data[$column] === $locked->{$column}) continue;
+                if (! isset($data[$column]) || $data[$column] === $locked->{$column}) {
+                    continue;
+                }
                 if (DB::table('sale_documents')->where('series', $data[$column])->exists()) {
                     throw ValidationException::withMessages([$column => 'La serie ya tiene comprobantes emitidos. Elige una serie nueva.']);
                 }
                 $locked->{'next_'.$kind.'_beta'} = 1;
                 $locked->{'next_'.$kind.'_production'} = 1;
+            }
+            foreach (['invoice', 'receipt'] as $kind) {
+                $column = $kind.'_credit_series';
+                if (! isset($data[$column]) || $data[$column] === $locked->{$column}) {
+                    continue;
+                }
+                if (DB::table('sale_document_adjustments')->where('series', $data[$column])->exists()) {
+                    throw ValidationException::withMessages([$column => 'La serie ya tiene notas emitidas. Elige una serie nueva.']);
+                }
+                $locked->{'next_'.$kind.'_credit_beta'} = 1;
+                $locked->{'next_'.$kind.'_credit_production'} = 1;
             }
             $locked->fill($data)->save();
         });

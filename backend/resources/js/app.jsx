@@ -154,7 +154,7 @@ function App() {
         event.preventDefault(); setError('');
         try {
             const form = new FormData(event.currentTarget);
-            await axios.patch(`/api/v1/branches/${branch.id}`, { name: form.get('name'), address: form.get('address') || null, invoice_series: form.get('invoice_series'), receipt_series: form.get('receipt_series'), sunat_establishment_code: form.get('sunat_establishment_code') });
+            await axios.patch(`/api/v1/branches/${branch.id}`, { name: form.get('name'), address: form.get('address') || null, invoice_series: form.get('invoice_series'), receipt_series: form.get('receipt_series'), invoice_credit_series: form.get('invoice_credit_series'), receipt_credit_series: form.get('receipt_credit_series'), sunat_establishment_code: form.get('sunat_establishment_code') });
             await loadStoreSettings(); await refresh(); notify('Tienda actualizada.');
         } catch (e) { setError(Object.values(e.response?.data?.errors || {}).flat().join(' ') || 'No se pudo actualizar la tienda.'); }
     }
@@ -700,7 +700,7 @@ function App() {
                             <div className="field"><label>Ubigeo fiscal</label><input name="ubigeo" defaultValue={sunatSettings?.ubigeo || ''} inputMode="numeric" pattern="[0-9]{6}" maxLength="6" /></div>
                             <div className="field full"><label>Domicilio fiscal</label><input name="fiscal_address" defaultValue={sunatSettings?.fiscal_address || ''} maxLength="240" /></div>
                             <div className="field"><label>Ambiente SUNAT</label><select name="environment" defaultValue={sunatSettings?.environment || 'beta'}><option value="beta">Beta · pruebas</option><option value="production">Producción</option></select></div>
-                            <div className="field"><label>Modo de comprobantes</label><select name="billing_mode" defaultValue={sunatSettings?.billing_mode || 'internal'}><option value="internal">Solo registro interno · piloto</option><option value="manual">Emisión manual en SUNAT SOL / PSE</option><option value="integrated">Emisión integrada desde Lions · Beta</option></select><small>El modo manual registra la referencia del CPE que primero se emite en SOL/PSE.</small></div>
+                            <div className="field"><label>Modo de comprobantes</label><select name="billing_mode" defaultValue={sunatSettings?.billing_mode || 'internal'}><option value="internal">Solo registro interno · piloto</option><option value="manual">Emisión manual en SUNAT SOL / PSE</option><option value="integrated">Emisión integrada desde Lions (Beta o Producción)</option></select><small>El modo manual registra la referencia del CPE que primero se emite en SOL/PSE.</small></div>
                             <div className="field"><label>Correo para comprobantes</label><input name="notification_email" type="email" defaultValue={sunatSettings?.notification_email || ''} maxLength="255" /></div>
                             <div className="field"><label>Usuario SOL secundario</label><input name="sol_user" defaultValue={sunatSettings?.sol_user || ''} autoComplete="off" maxLength="32" /><small>Usuario de servicio autorizado en SOL, si SUNAT lo permite para la integración.</small></div>
                             <div className="field"><label>Clave SOL</label><input name="sol_password" type="password" autoComplete="new-password" placeholder={sunatSettings?.has_sol_password ? 'Guardada · deja vacío para conservar' : 'Ingresar al configurar'} /></div>

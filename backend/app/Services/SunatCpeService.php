@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Branch;
 use App\Models\Sale;
 use App\Models\SaleDocument;
+use App\Models\SaleDocumentAdjustment;
 use App\Models\SunatSetting;
 use App\Models\User;
 use DOMDocument;
@@ -22,6 +23,8 @@ use ZipArchive;
 class SunatCpeService
 {
     private const UBL = 'urn:oasis:names:specification:ubl:schema:xsd:Invoice-2';
+
+    private const CREDIT_NOTE = 'urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2';
 
     private const CAC = 'urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2';
 
@@ -102,6 +105,7 @@ class SunatCpeService
                     'cdr_path' => $existing->cdr_path, 'attempted_at' => $existing->sent_at,
                 ]);
                 $existing->forceFill($attributes)->save();
+
                 return $existing;
             }
 
@@ -114,8 +118,8 @@ class SunatCpeService
             $xmlPath = 'sunat/documents/'.$document->environment.'/'.$document->id.'-'.Str::uuid().'.xml.enc';
             Storage::disk('local')->put($xmlPath, Crypt::encryptString($xml));
             $document->xml_path = $xmlPath;
-            $zip = $this->zipDocument($settings->ruc, $document, $xml);
-            $response = $this->sendBill($settings, $document, $zip);
+            $fileBase = $this->fileBase($settings->ruc, $document->document_type === 'invoice' ? '01' : '03', $document->series, $document->number);
+            $response = $this->sendBill($settings, $fileBase, $this->zipDocument($fileBase, $xml));
             $cdr = $this->extractCdr($response);
             $cdrPath = 'sunat/cdr/'.$document->environment.'/'.$document->id.'-'.Str::uuid().'.xml.enc';
             Storage::disk('local')->put($cdrPath, Crypt::encryptString($cdr));
@@ -138,6 +142,221 @@ class SunatCpeService
         }
 
         return $document->fresh();
+    }
+
+    /**
+     * Credit-note reasons (SUNAT catalogue 09) that void the whole referenced document.
+     *
+     * @var array<string, string>
+     */
+    public const CREDIT_NOTE_REASONS = [
+        '01' => 'Anulación de la operación',
+        '02' => 'Anulación por error en el RUC',
+        '06' => 'Devolución total',
+    ];
+
+    public function issueCreditNote(SaleDocument $document, string $reasonCode, string $reason, User $user): SaleDocumentAdjustment
+    {
+        $settings = SunatSetting::query()->whereKey(1)->firstOrFail();
+        abort_unless($settings->billing_mode === 'integrated', 409, 'Activa el modo de emisión integrada en Facturación Perú.');
+        abort_unless($settings->sending_enabled, 409, 'La emisión está desactivada en la configuración SUNAT.');
+        abort_unless($document->issued_via === 'see_contributor' && $document->status === 'accepted', 409, 'Solo se puede anular un comprobante emitido desde Lions y aceptado por SUNAT.');
+        abort_unless($document->environment === $settings->environment, 409, 'El comprobante pertenece a otro ambiente SUNAT que el configurado.');
+        abort_unless(array_key_exists($reasonCode, self::CREDIT_NOTE_REASONS), 422, 'Motivo de nota de crédito no admitido.');
+        if ($reasonCode === '02' && $document->document_type !== 'invoice') {
+            throw ValidationException::withMessages(['reason_code' => 'La anulación por error en el RUC solo aplica a facturas.']);
+        }
+
+        $document->loadMissing(['sale.lines.product', 'sale.warehouse']);
+        $sale = $document->sale;
+        $branchId = $sale->warehouse?->branch_id;
+        abort_unless($branchId, 422, 'Asigna la venta a una tienda antes de emitir.');
+        $kind = $document->document_type === 'invoice' ? 'invoice' : 'receipt';
+        $counterColumn = 'next_'.$kind.'_credit_'.$settings->environment;
+
+        $note = DB::transaction(function () use ($settings, $document, $branchId, $kind, $counterColumn, $reasonCode, $reason, $user): SaleDocumentAdjustment {
+            $branch = Branch::query()->whereKey($branchId)->lockForUpdate()->firstOrFail();
+            SaleDocument::query()->whereKey($document->id)->lockForUpdate()->firstOrFail();
+            $existing = $document->adjustments()->where('adjustment_type', 'credit_note')->where('environment', $settings->environment)->lockForUpdate()->first();
+            if ($existing && $existing->status !== 'rejected') {
+                throw ValidationException::withMessages(['document' => 'Este comprobante ya tiene la nota de crédito '.$existing->series.'-'.$existing->number.' ('.$existing->status.').']);
+            }
+            $series = $existing?->series ?? $branch->{$kind.'_credit_series'};
+            if (! $series) {
+                throw ValidationException::withMessages(['series' => 'Configura la serie de notas de crédito de la tienda.']);
+            }
+            $number = $existing?->number ?? (string) $branch->{$counterColumn};
+            if (! $existing) {
+                $branch->increment($counterColumn);
+            }
+            $attributes = [
+                'user_id' => $user->id, 'adjustment_type' => 'credit_note', 'series' => $series, 'number' => $number,
+                'issue_date' => now()->toDateString(), 'total_cents' => $document->total_cents,
+                'issued_via' => 'see_contributor', 'environment' => $settings->environment, 'status' => 'sending',
+                'reason_code' => $reasonCode, 'reason' => trim($reason), 'sent_at' => now(),
+                'issuer_snapshot' => $document->issuer_snapshot, 'customer_snapshot' => $document->customer_snapshot,
+                'tax_base_cents' => $document->tax_base_cents, 'igv_cents' => $document->igv_cents,
+                'xml_path' => null, 'cdr_path' => null, 'sunat_response_code' => null, 'sunat_message' => null,
+            ];
+            if ($existing) {
+                $existing->forceFill($attributes)->save();
+
+                return $existing;
+            }
+
+            return $document->adjustments()->create($attributes);
+        }, 3);
+
+        try {
+            $certificate = $this->certificateMaterial($settings);
+            $xml = $this->buildCreditNoteXml($document, $note, $settings, $certificate);
+            $xmlPath = 'sunat/credit-notes/'.$note->environment.'/'.$note->id.'-'.Str::uuid().'.xml.enc';
+            Storage::disk('local')->put($xmlPath, Crypt::encryptString($xml));
+            $note->xml_path = $xmlPath;
+            $fileBase = $this->fileBase($settings->ruc, '07', $note->series, $note->number);
+            $cdr = $this->extractCdr($this->sendBill($settings, $fileBase, $this->zipDocument($fileBase, $xml)));
+            $cdrPath = 'sunat/cdr/'.$note->environment.'/credit-'.$note->id.'-'.Str::uuid().'.xml.enc';
+            Storage::disk('local')->put($cdrPath, Crypt::encryptString($cdr));
+            [$code, $message] = $this->readCdrResult($cdr);
+            $note->cdr_path = $cdrPath;
+            $note->sunat_response_code = $code;
+            $note->sunat_message = $message;
+            $note->status = $code === '0' ? 'accepted' : 'rejected';
+            $note->save();
+        } catch (SunatRejectedException $exception) {
+            $note->status = 'rejected';
+            $note->sunat_message = mb_substr($exception->getMessage(), 0, 2000);
+            $note->save();
+        } catch (\Throwable $exception) {
+            report($exception);
+            $note->status = 'communication_error';
+            $note->sunat_message = mb_substr($exception->getMessage(), 0, 2000);
+            $note->save();
+            throw ValidationException::withMessages(['sunat' => 'SUNAT no confirmó la nota de crédito. Número reservado: '.$note->series.'-'.$note->number.'. '.$exception->getMessage()]);
+        }
+
+        return $note->fresh();
+    }
+
+    public function downloadAdjustment(SaleDocumentAdjustment $adjustment, string $kind): string
+    {
+        $path = $kind === 'cdr' ? $adjustment->cdr_path : $adjustment->xml_path;
+        abort_unless($path, 404, 'El archivo todavía no está disponible.');
+
+        return Crypt::decryptString(Storage::disk('local')->get($path));
+    }
+
+    private function buildCreditNoteXml(SaleDocument $document, SaleDocumentAdjustment $note, SunatSetting $settings, array $certificate): string
+    {
+        $sale = $document->sale;
+        $doc = new DOMDocument('1.0', 'ISO-8859-1');
+        $doc->formatOutput = false;
+        $root = $doc->createElementNS(self::CREDIT_NOTE, 'CreditNote');
+        $doc->appendChild($root);
+        foreach (['cac' => self::CAC, 'cbc' => self::CBC, 'ext' => self::EXT, 'ds' => 'http://www.w3.org/2000/09/xmldsig#'] as $prefix => $uri) {
+            $root->setAttributeNS('http://www.w3.org/2000/xmlns/', 'xmlns:'.$prefix, $uri);
+        }
+        $exts = $root->appendChild($doc->createElementNS(self::EXT, 'ext:UBLExtensions'));
+        $ext = $exts->appendChild($doc->createElementNS(self::EXT, 'ext:UBLExtension'));
+        $signatureSlot = $ext->appendChild($doc->createElementNS(self::EXT, 'ext:ExtensionContent'));
+
+        $reference = $document->series.'-'.$document->number;
+        $referenceType = $document->document_type === 'invoice' ? '01' : '03';
+        $this->el($doc, $root, self::CBC, 'cbc:UBLVersionID', '2.1');
+        $this->el($doc, $root, self::CBC, 'cbc:CustomizationID', '2.0');
+        $this->el($doc, $root, self::CBC, 'cbc:ID', $note->series.'-'.$note->number);
+        $this->el($doc, $root, self::CBC, 'cbc:IssueDate', $note->issue_date->format('Y-m-d'));
+        $this->el($doc, $root, self::CBC, 'cbc:IssueTime', now()->format('H:i:s'));
+        $words = $this->el($doc, $root, self::CBC, 'cbc:Note', $this->amountInWords($note->total_cents));
+        $words->setAttribute('languageLocaleID', '1000');
+        $currency = $this->el($doc, $root, self::CBC, 'cbc:DocumentCurrencyCode', 'PEN');
+        $currency->setAttribute('listID', 'ISO 4217 Alpha');
+        $currency->setAttribute('listName', 'Currency');
+        $currency->setAttribute('listAgencyName', 'United Nations Economic Commission for Europe');
+        $discrepancy = $root->appendChild($doc->createElementNS(self::CAC, 'cac:DiscrepancyResponse'));
+        $this->el($doc, $discrepancy, self::CBC, 'cbc:ReferenceID', $reference);
+        $responseCode = $this->el($doc, $discrepancy, self::CBC, 'cbc:ResponseCode', $note->reason_code);
+        $responseCode->setAttribute('listAgencyName', 'PE:SUNAT');
+        $responseCode->setAttribute('listName', 'Tipo de nota de credito');
+        $responseCode->setAttribute('listURI', 'urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo09');
+        $this->el($doc, $discrepancy, self::CBC, 'cbc:Description', mb_substr($note->reason, 0, 250));
+        $billing = $root->appendChild($doc->createElementNS(self::CAC, 'cac:BillingReference'));
+        $invoiceReference = $billing->appendChild($doc->createElementNS(self::CAC, 'cac:InvoiceDocumentReference'));
+        $this->el($doc, $invoiceReference, self::CBC, 'cbc:ID', $reference);
+        $typeCode = $this->el($doc, $invoiceReference, self::CBC, 'cbc:DocumentTypeCode', $referenceType);
+        $typeCode->setAttribute('listAgencyName', 'PE:SUNAT');
+        $typeCode->setAttribute('listName', 'Tipo de Documento');
+        $typeCode->setAttribute('listURI', 'urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo01');
+        $this->appendUblSignatureParty($doc, $root, $settings);
+        $this->appendSupplier($doc, $root, $settings, $document->issuer_snapshot['establishment_code'] ?? '0000');
+        $customer = $document->customer_snapshot ?: [];
+        $this->appendCustomer($doc, $root, ['name' => $customer['name'] ?? null, 'tax_id_type' => $customer['tax_id_type'] ?? null, 'tax_id' => $customer['tax_id'] ?? null], $document->document_type);
+
+        $rate = (float) ($settings->igv_rate ?: 18);
+        $taxTotal = 0;
+        $baseTotal = 0;
+        $lineData = [];
+        foreach ($sale->lines as $line) {
+            $gross = (int) $line->line_total_cents;
+            $base = (int) round($gross * 100 / (100 + $rate));
+            $taxTotal += $gross - $base;
+            $baseTotal += $base;
+            $lineData[] = [$line, $gross, $base, $gross - $base];
+        }
+        abort_unless($baseTotal + $taxTotal === (int) $note->total_cents, 409, 'Las líneas de la venta ya no coinciden con el comprobante original.');
+        $taxNode = $root->appendChild($doc->createElementNS(self::CAC, 'cac:TaxTotal'));
+        $this->money($doc, $taxNode, 'cbc:TaxAmount', $taxTotal);
+        $this->appendIgvSubtotal($doc, $taxNode, $baseTotal, $taxTotal, $rate);
+        $legal = $root->appendChild($doc->createElementNS(self::CAC, 'cac:LegalMonetaryTotal'));
+        $this->money($doc, $legal, 'cbc:PayableAmount', $note->total_cents);
+
+        foreach ($lineData as $index => [$line, $gross, $base, $tax]) {
+            $quantity = (float) $line->quantity;
+            $node = $root->appendChild($doc->createElementNS(self::CAC, 'cac:CreditNoteLine'));
+            $this->el($doc, $node, self::CBC, 'cbc:ID', (string) ($index + 1));
+            $qty = $this->el($doc, $node, self::CBC, 'cbc:CreditedQuantity', $this->decimal($line->quantity));
+            $qty->setAttribute('unitCode', 'NIU');
+            $this->money($doc, $node, 'cbc:LineExtensionAmount', $base);
+            $pricing = $node->appendChild($doc->createElementNS(self::CAC, 'cac:PricingReference'));
+            $alternative = $pricing->appendChild($doc->createElementNS(self::CAC, 'cac:AlternativeConditionPrice'));
+            $unitPrice = $doc->createElementNS(self::CBC, 'cbc:PriceAmount', number_format($gross / 100 / $quantity, 6, '.', ''));
+            $unitPrice->setAttribute('currencyID', 'PEN');
+            $alternative->appendChild($unitPrice);
+            $priceType = $this->el($doc, $alternative, self::CBC, 'cbc:PriceTypeCode', '01');
+            $priceType->setAttribute('listName', 'SUNAT:Tipo de Precio');
+            $priceType->setAttribute('listAgencyName', 'PE:SUNAT');
+            $lineTax = $node->appendChild($doc->createElementNS(self::CAC, 'cac:TaxTotal'));
+            $this->money($doc, $lineTax, 'cbc:TaxAmount', $tax);
+            $this->appendIgvSubtotal($doc, $lineTax, $base, $tax, $rate);
+            $item = $node->appendChild($doc->createElementNS(self::CAC, 'cac:Item'));
+            $this->el($doc, $item, self::CBC, 'cbc:Description', $line->product_name_snapshot);
+            $sellerId = $item->appendChild($doc->createElementNS(self::CAC, 'cac:SellersItemIdentification'));
+            $this->el($doc, $sellerId, self::CBC, 'cbc:ID', $line->product?->sku ?? (string) $line->product_id);
+            $price = $node->appendChild($doc->createElementNS(self::CAC, 'cac:Price'));
+            $unitBase = $doc->createElementNS(self::CBC, 'cbc:PriceAmount', number_format($base / 100 / $quantity, 6, '.', ''));
+            $unitBase->setAttribute('currencyID', 'PEN');
+            $price->appendChild($unitBase);
+        }
+
+        return $this->signAndSerialize($doc, $signatureSlot, $certificate);
+    }
+
+    private function appendIgvSubtotal(DOMDocument $doc, DOMElement $taxNode, int $baseCents, int $taxCents, float $rate): void
+    {
+        $subtotal = $taxNode->appendChild($doc->createElementNS(self::CAC, 'cac:TaxSubtotal'));
+        $this->money($doc, $subtotal, 'cbc:TaxableAmount', $baseCents);
+        $this->money($doc, $subtotal, 'cbc:TaxAmount', $taxCents);
+        $category = $subtotal->appendChild($doc->createElementNS(self::CAC, 'cac:TaxCategory'));
+        $categoryId = $this->el($doc, $category, self::CBC, 'cbc:ID', 'S');
+        $categoryId->setAttribute('schemeID', 'UN/ECE 5305');
+        $categoryId->setAttribute('schemeName', 'Tax Category Identifier');
+        $categoryId->setAttribute('schemeAgencyName', 'United Nations Economic Commission for Europe');
+        $this->el($doc, $category, self::CBC, 'cbc:Percent', number_format($rate, 2, '.', ''));
+        $exemption = $this->el($doc, $category, self::CBC, 'cbc:TaxExemptionReasonCode', '10');
+        $exemption->setAttribute('listAgencyName', 'PE:SUNAT');
+        $exemption->setAttribute('listName', 'SUNAT:Codigo de Tipo de Afectación del IGV');
+        $exemption->setAttribute('listURI', 'urn:pe:gob:sunat:cpe:see:gem:catalogos:catalogo07');
+        $this->taxScheme($doc, $category);
     }
 
     public function download(SaleDocument $document, string $kind): string
@@ -187,7 +406,10 @@ class SunatCpeService
         $this->el($doc, $root, self::CBC, 'cbc:LineCountNumeric', (string) $sale->lines->count());
         $this->appendUblSignatureParty($doc, $root, $settings);
         $this->appendSupplier($doc, $root, $settings, $document->issuer_snapshot['establishment_code'] ?? '0000');
-        $this->appendCustomer($doc, $root, $sale, $document->document_type);
+        $this->appendCustomer($doc, $root, [
+            'name' => $sale->customer?->name ?: ($sale->customer_name ?: 'CLIENTE VARIOS'),
+            'tax_id_type' => $sale->customer?->tax_id_type, 'tax_id' => $sale->customer?->tax_id,
+        ], $document->document_type);
 
         if ($document->document_type === 'invoice') {
             $credit = max(0, (int) $sale->total_cents - (int) $sale->paid_cents);
@@ -288,6 +510,11 @@ class SunatCpeService
             $price->appendChild($unitBase);
         }
 
+        return $this->signAndSerialize($doc, $signatureSlot, $certificate);
+    }
+
+    private function signAndSerialize(DOMDocument $doc, DOMElement $signatureSlot, array $certificate): string
+    {
         $signature = new XMLSecurityDSig('SignatureSP');
         $signature->setCanonicalMethod(XMLSecurityDSig::C14N);
         $signature->addReference($doc, XMLSecurityDSig::SHA1, ['http://www.w3.org/2000/09/xmldsig#enveloped-signature'], ['force_uri' => true]);
@@ -361,23 +588,26 @@ class SunatCpeService
         $countryCode->setAttribute('listAgencyName', 'United Nations Economic Commission for Europe');
     }
 
-    private function appendCustomer(DOMDocument $doc, DOMElement $root, Sale $sale, string $documentType): void
+    /**
+     * @param  array{name: ?string, tax_id_type: ?string, tax_id: ?string}  $record
+     */
+    private function appendCustomer(DOMDocument $doc, DOMElement $root, array $record, string $documentType): void
     {
         $customer = $root->appendChild($doc->createElementNS(self::CAC, 'cac:AccountingCustomerParty'));
         $party = $customer->appendChild($doc->createElementNS(self::CAC, 'cac:Party'));
-        $record = $sale->customer;
-        $name = $record?->name ?: ($sale->customer_name ?: 'CLIENTE VARIOS');
-        if ($record?->tax_id_type === 'ruc' && preg_match('/^\\d{11}$/', (string) $record->tax_id)) {
+        $name = $record['name'] ?: 'CLIENTE VARIOS';
+        $taxId = (string) ($record['tax_id'] ?? '');
+        if (($record['tax_id_type'] ?? null) === 'ruc' && preg_match('/^\\d{11}$/', $taxId)) {
             $idCode = '6';
-            $idNumber = $record->tax_id;
-        } elseif ($record?->tax_id_type === 'dni' && preg_match('/^\\d{8}$/', (string) $record->tax_id)) {
+            $idNumber = $taxId;
+        } elseif (($record['tax_id_type'] ?? null) === 'dni' && preg_match('/^\\d{8}$/', $taxId)) {
             $idCode = '1';
-            $idNumber = $record->tax_id;
+            $idNumber = $taxId;
         } elseif ($documentType === 'invoice') {
             throw ValidationException::withMessages(['customer' => 'Registra el RUC del cliente antes de emitir factura.']);
-        } elseif ($record?->tax_id) {
+        } elseif ($taxId !== '') {
             $idCode = '0';
-            $idNumber = $record->tax_id;
+            $idNumber = $taxId;
         } else {
             $idCode = '0';
             $idNumber = '0';
@@ -431,10 +661,13 @@ class SunatCpeService
         return ['private_key' => $privatePem, 'certificate' => $certificatePem];
     }
 
-    private function zipDocument(string $ruc, SaleDocument $document, string $xml): string
+    private function fileBase(string $ruc, string $typeCode, string $series, string $number): string
     {
-        $type = $document->document_type === 'invoice' ? '01' : '03';
-        $filename = strtoupper($ruc.'-'.$type.'-'.$document->series.'-'.$document->number);
+        return strtoupper($ruc.'-'.$typeCode.'-'.$series.'-'.$number);
+    }
+
+    private function zipDocument(string $filename, string $xml): string
+    {
         $path = tempnam(sys_get_temp_dir(), 'sunat-');
         $zip = new ZipArchive;
         if ($zip->open($path, ZipArchive::OVERWRITE) !== true) {
@@ -451,10 +684,9 @@ class SunatCpeService
         return $contents;
     }
 
-    private function sendBill(SunatSetting $settings, SaleDocument $document, string $zip): string
+    private function sendBill(SunatSetting $settings, string $fileBase, string $zip): string
     {
-        $type = $document->document_type === 'invoice' ? '01' : '03';
-        $file = strtoupper($settings->ruc.'-'.$type.'-'.$document->series.'-'.$document->number.'.ZIP');
+        $file = $fileBase.'.ZIP';
         $username = $settings->environment === 'beta' ? $settings->ruc.'MODDATOS' : $settings->ruc.$settings->sol_user;
         $password = $settings->environment === 'beta' ? 'MODDATOS' : $settings->sol_password;
         $url = $settings->environment === 'beta'
