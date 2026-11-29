@@ -50,13 +50,30 @@ class SunatCertificateUploadTest extends TestCase
         $this->assertDatabaseMissing('sunat_settings', ['id' => 1]);
     }
 
-    public function test_production_integrated_emission_requires_real_credentials_and_beta_acceptances(): void
+    public function test_production_integrated_emission_requires_real_credentials(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'admin']), 'web');
         $this->postJson('/api/v1/sunat/settings', [
             ...$this->settings(), 'environment' => 'production', 'billing_mode' => 'integrated',
             'sending_enabled' => true,
         ])->assertUnprocessable()->assertJsonValidationErrors('sending_enabled');
+    }
+
+    public function test_production_can_be_enabled_without_creating_test_sales_in_the_live_database(): void
+    {
+        $this->actingAs(User::factory()->create(['role' => 'admin']), 'web');
+        $this->postJson('/api/v1/sunat/settings', [
+            ...$this->settings(), 'environment' => 'production', 'billing_mode' => 'integrated',
+            'sol_user' => 'SECONDARY', 'sol_password' => 'sample-password', 'sending_enabled' => false,
+        ])->assertOk();
+        $setting = SunatSetting::query()->findOrFail(1);
+        $setting->certificate_path = 'sunat/certificates/existing.enc';
+        $setting->save();
+
+        $this->postJson('/api/v1/sunat/settings', [
+            ...$this->settings(), 'environment' => 'production', 'billing_mode' => 'integrated',
+            'sol_user' => 'SECONDARY', 'sending_enabled' => true,
+        ])->assertOk()->assertJsonPath('data.sending_enabled', true);
     }
 
     private function settings(): array

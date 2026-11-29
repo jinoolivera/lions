@@ -110,9 +110,6 @@ class SunatSettingsController extends Controller
                     ? 'Para probar en Beta registra RUC, razón social, domicilio fiscal y ubigeo. El certificado no necesita estar registrado en SUNAT; Beta usará uno temporal para firmar.'
                     : 'Producción requiere RUC, razón social, domicilio fiscal, ubigeo, usuario SOL secundario y certificado digital.']);
             }
-            if ($settings->environment === 'production' && $settings->billing_mode === 'integrated' && ! $this->hasBetaAcceptanceForBothTypes($settings->ruc)) {
-                throw ValidationException::withMessages(['sending_enabled' => 'Antes de activar Producción, envía una factura y una boleta en Beta y verifica que ambas reciban CDR aceptado para este RUC.']);
-            }
         }
 
         // A change to critical credentials or switching environments always requires explicit re-enabling.

@@ -37,13 +37,6 @@ class SunatCpeService
         abort_if(in_array($sale->status, ['cancelled', 'returned'], true), 409, 'No se puede emitir por una venta anulada o devuelta.');
         abort_unless($settings->ruc && $settings->legal_name && $settings->fiscal_address && $settings->ubigeo, 422, 'Completa RUC, razón social, domicilio fiscal y ubigeo en Facturación Perú.');
         abort_if($settings->environment === 'production' && (! $settings->sol_user || ! $settings->sol_password || ! $settings->certificate_path), 422, 'Producción requiere usuario SOL secundario y certificado digital.');
-        if ($settings->environment === 'production') {
-            foreach (['invoice', 'receipt'] as $testedType) {
-                abort_unless(SaleDocument::query()->where('environment', 'beta')->where('document_type', $testedType)
-                    ->where('status', 'accepted')->where('issuer_snapshot->ruc', $settings->ruc)->exists(), 409,
-                    'Producción requiere una factura y una boleta aceptadas en Beta para el mismo RUC.');
-            }
-        }
         abort_if($settings->environment === 'beta' && ! $settings->ruc, 422, 'Beta requiere el RUC emisor para autenticar y nombrar el XML.');
         abort_unless(in_array($documentType, ['invoice', 'receipt'], true), 422, 'Tipo de comprobante no admitido.');
         if ($sale->requested_document_type && $sale->requested_document_type !== $documentType) {
