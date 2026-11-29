@@ -14,7 +14,9 @@ export default function CustomerPicker({ customers, value, onChange, onCreated, 
     const [draft, setDraft] = useState({ name: '', tax_id: '', email: '' });
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
-    const selected = useMemo(() => customers.find((customer) => String(customer.id) === String(value)) || remote.find((customer) => String(customer.id) === String(value)) || null, [customers, remote, value]);
+    const [picked, setPicked] = useState(null);
+    const selected = useMemo(() => customers.find((customer) => String(customer.id) === String(value)) || (picked && String(picked.id) === String(value) ? picked : null), [customers, picked, value]);
+    const choose = (customer) => { setPicked(customer); onChange(customer); setSearch(''); };
 
     useEffect(() => {
         const term = search.trim();
@@ -25,7 +27,9 @@ export default function CustomerPicker({ customers, value, onChange, onCreated, 
     }, [search]);
 
     const term = search.trim().toLowerCase();
-    const matches = term.length < 2 ? [] : (remote.length ? remote : customers.filter((customer) => `${customer.name} ${customer.tax_id || ''}`.toLowerCase().includes(term))).slice(0, 8);
+    const matchesTerm = (customer) => `${customer.name} ${customer.tax_id || ''}`.toLowerCase().includes(term);
+    const matches = term.length < 2 ? [] : [...customers.filter(matchesTerm), ...remote.filter(matchesTerm)]
+        .filter((customer, index, list) => list.findIndex((item) => item.id === customer.id) === index).slice(0, 8);
     const taxId = draft.tax_id.trim();
     const draftProblem = !draft.name.trim() ? 'Escribe el nombre o razón social.' : taxId && ![8, 11].includes(taxId.length) ? 'DNI de 8 dígitos o RUC de 11.' : '';
 
@@ -42,8 +46,8 @@ export default function CustomerPicker({ customers, value, onChange, onCreated, 
                 name: draft.name.trim(), tax_id_type: taxId ? (taxId.length === 11 ? 'ruc' : 'dni') : null, tax_id: taxId || null,
                 email: draft.email.trim() || null, credit_limit_cents: 0,
             });
-            onCreated?.(data.data); onChange(data.data);
-            setCreating(false); setSearch('');
+            onCreated?.(data.data); choose(data.data);
+            setCreating(false);
         } catch (exception) { setError(errorText(exception)); }
         finally { setBusy(false); }
     }
@@ -51,7 +55,7 @@ export default function CustomerPicker({ customers, value, onChange, onCreated, 
     if (creating) {
         return <div className="customer-picker customer-picker-form">
             <div className="customer-picker-head"><strong>Nuevo cliente</strong><button type="button" className="link-button" onClick={() => setCreating(false)}>Volver a buscar</button></div>
-            <div className="customer-picker-grid">
+            <div className="customer-picker-grid" onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (!busy && !draftProblem) create(); } }}>
                 <label>Nombre o razón social<input autoFocus value={draft.name} maxLength="180" onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label>
                 <label>DNI o RUC<input value={draft.tax_id} inputMode="numeric" maxLength="11" placeholder="Opcional" onChange={(event) => setDraft({ ...draft, tax_id: event.target.value.replace(/\D/g, '') })} /></label>
                 <label className="wide">Correo para enviar el comprobante<input type="email" value={draft.email} placeholder="Opcional" onChange={(event) => setDraft({ ...draft, email: event.target.value })} /></label>
@@ -71,8 +75,8 @@ export default function CustomerPicker({ customers, value, onChange, onCreated, 
     }
 
     return <div className="customer-picker">
-        <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar por nombre, DNI o RUC" aria-label="Buscar cliente" />
-        {matches.length > 0 && <div className="customer-picker-results">{matches.map((customer) => <button type="button" key={customer.id} onClick={() => { onChange(customer); setSearch(''); }}><strong>{customer.name}</strong><small>{taxLabel(customer)}</small></button>)}</div>}
+        <input value={search} onChange={(event) => setSearch(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); if (matches.length === 1) choose(matches[0]); } }} placeholder="Buscar por nombre, DNI o RUC" aria-label="Buscar cliente" />
+        {matches.length > 0 && <div className="customer-picker-results">{matches.map((customer) => <button type="button" key={customer.id} onClick={() => choose(customer)}><strong>{customer.name}</strong><small>{taxLabel(customer)}</small></button>)}</div>}
         {term.length >= 2 && !matches.length && <small className="muted">Sin resultados para «{search.trim()}».</small>}
         <div className="customer-picker-actions">
             <span className="chip">Público general</span>

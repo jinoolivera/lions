@@ -413,3 +413,14 @@ tbody tr:hover{background:#fcfaf5}
   .pos-mobile-bar:disabled{opacity:.6}
   .tpv-page{padding-bottom:70px}
 }
+
+/* Ticket: one scroll, print always visible */
+.modal.ticket-modal{display:block;max-height:calc(100dvh - 36px);overflow:auto}
+.ticket-modal .modal-head{position:sticky;top:0;z-index:2;background:#fff}
+.ticket-modal .modal-body{max-height:none;overflow:visible}
+.ticket-modal .modal-foot{position:sticky;bottom:0;z-index:2;background:#fff;justify-content:space-between;box-shadow:0 -4px 16px #17130d12}
+.ticket-actions{display:grid;gap:10px;max-width:420px;margin:4px auto 0}
+.ticket-actions-row{display:flex;gap:10px}
+.ticket-actions-row>*{flex:1}
+.ticket-actions .ticket-email-input{min-width:0;padding:10px 12px;border:1px solid #dfe0d8;border-radius:10px;font-size:15px}
+@media(max-width:700px){.modal.ticket-modal{max-height:calc(100dvh - env(safe-area-inset-top))}.ticket-actions-row{flex-wrap:wrap}}
