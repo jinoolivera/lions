@@ -22,20 +22,22 @@ function App() {
     const [user, setUser] = useState(null), [loading, setLoading] = useState(true);
     const [installPrompt, setInstallPrompt] = useState(null);
     const [installHelp, setInstallHelp] = useState(false);
-    const [installDismissed, setInstallDismissed] = useState(() => localStorage.getItem('lions-install-dismissed') === '1');
     const [appInstalled, setAppInstalled] = useState(() => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true);
     useEffect(() => {
         const onBeforeInstall = (event) => { event.preventDefault(); setInstallPrompt(event); };
-        const onInstalled = () => { setAppInstalled(true); setInstallPrompt(null); };
+        const onInstalled = () => { setAppInstalled(true); setInstallPrompt(null); setInstallHelp(false); };
         window.addEventListener('beforeinstallprompt', onBeforeInstall);
         window.addEventListener('appinstalled', onInstalled);
         return () => { window.removeEventListener('beforeinstallprompt', onBeforeInstall); window.removeEventListener('appinstalled', onInstalled); };
     }, []);
     async function installMobileApp() {
         if (!installPrompt) { setInstallHelp(true); return; }
-        await installPrompt.prompt();
-        await installPrompt.userChoice;
         setInstallPrompt(null);
+        try {
+            await installPrompt.prompt();
+            const choice = await installPrompt.userChoice;
+            if (choice.outcome !== 'accepted') setInstallHelp(true);
+        } catch { setInstallHelp(true); }
     }
     const [products, setProducts] = useState([]), [warehouses, setWarehouses] = useState([]);
     const [branches, setBranches] = useState([]), [company, setCompany] = useState(null), [storeUsers, setStoreUsers] = useState([]);
@@ -636,6 +638,12 @@ function App() {
         catch (e) { setError(Object.values(e.response?.data?.errors || {}).flat().join(' ') || e.response?.data?.message || 'No se pudo registrar el movimiento.'); }
     }
 
+    const installGuide = installHelp && !appInstalled && <div className="install-guide" role="region" aria-label="Cómo instalar Lions en el móvil">
+        <strong>Instalar Lions en tu móvil</strong>
+        <p><b>Android:</b> abre lions.devicesperu.com en Chrome y usa el menú ⋮ → Instalar aplicación o Añadir a pantalla de inicio.</p>
+        <p><b>iPhone:</b> abre lions.devicesperu.com en Safari y pulsa Compartir → Añadir a pantalla de inicio → Agregar.</p>
+        <button type="button" className="icon-btn" onClick={() => setInstallHelp(false)}>Cerrar instrucciones</button>
+    </div>;
     if (loading) return <div className="loading">Cargando Lions…</div>;
     if (!user) return <div className="login-page"><form className="login-card" onSubmit={login}>
         <div className="brand"><img className="brand-logo" src="/images/lions-logo.jpeg" alt="U.Lions Import" /><b style={{ color: '#17261f' }}>U.LIONS<br/><small>IMPORT ERP</small></b></div>
@@ -643,6 +651,8 @@ function App() {
         <div className="field"><label>Correo</label><input name="email" type="email" required autoComplete="username" /></div>
         <div className="field"><label>Contraseña</label><input name="password" type="password" required autoComplete="current-password" /></div>
         <button className="button">Entrar</button>
+        {!appInstalled && <button type="button" className="button light app-download-login" onClick={installMobileApp}>⬇ Descargar app</button>}
+        {installGuide}
     </form></div>;
 
     const selectedPurchaseProduct = products.find((p) => String(p.id) === purchaseProductId);
@@ -669,10 +679,11 @@ function App() {
                 <button className={'nav-item ' + (tab === 'reports' ? 'active' : '')} onClick={() => setTab('reports')}><span className="module-code module-icon">📊</span><span>Gerencia</span></button>
                 <button className={'nav-item ' + (tab === 'stores' ? 'active' : '')} onClick={() => setTab('stores')}><span className="module-code module-icon">🏢</span><span>Empresa y tiendas</span></button></>}
             </div>
-            <div className="sidebar-foot">{products.some((product) => product.sku?.startsWith('DEMO-')) && <div className="demo-data-flag">Datos de demostración</div>}LIONS IMPORT · ERP</div>
+            <div className="sidebar-foot">{!appInstalled && <button type="button" className="button app-download-sidebar" onClick={installMobileApp}>⬇ Descargar app</button>}{products.some((product) => product.sku?.startsWith('DEMO-')) && <div className="demo-data-flag">Datos de demostración</div>}LIONS IMPORT · ERP</div>
         </aside>
         <main className="main"><header className="topbar"><div className="breadcrumb"><span>Módulo</span><b>{pageTitle}</b></div><div className="user-chip"><label className="branch-picker"><span>Tienda</span><select value={warehouseId} onChange={(event) => { setSaleCart([]); setPilotNoteId(null); setPilotCustomerName(''); setSaleLocationId(''); setWarehouseId(event.target.value); }} aria-label="Tienda activa">{warehouses.map((warehouse) => <option key={warehouse.id} value={warehouse.id}>{warehouse.branch_name || warehouse.name}{warehouses.filter((row) => row.branch_id === warehouse.branch_id).length > 1 ? ` · ${warehouse.name}` : ''}</option>)}</select></label><span className="avatar">{user.name?.[0]?.toUpperCase() || 'U'}</span><span>{user.name}</span><button className="icon-btn" onClick={logout}>Salir</button></div></header>
-            {!appInstalled && !installDismissed && <div className="mobile-install-banner"><img src="/images/lions-icon-192.png" alt="" /><div><strong>Lions en tu móvil</strong><span>{installHelp ? 'En iPhone: Compartir → Añadir a pantalla de inicio. En Android: menú del navegador → Instalar app.' : 'Instala el acceso directo y ábrelo como una app.'}</span></div><button type="button" className="button" onClick={installHelp ? () => { localStorage.setItem('lions-install-dismissed', '1'); setInstallDismissed(true); } : installMobileApp}>{installHelp ? 'Entendido' : 'Instalar'}</button><button type="button" className="install-dismiss" aria-label="Ocultar aviso de instalación" onClick={() => { localStorage.setItem('lions-install-dismissed', '1'); setInstallDismissed(true); }}>×</button></div>}
+            {!appInstalled && <div className="mobile-install-banner"><img src="/images/lions-icon-192.png" alt="" /><div><strong>Lions en tu móvil</strong><span>Instálalo y ábrelo como una app.</span></div><button type="button" className="button" onClick={installMobileApp}>⬇ Descargar app</button></div>}
+            {installGuide}
             <section className="content"><div className="heading"><p className="heading-description">{pageDescription}</p><div className="heading-actions">{tab === 'catalog' && <><button className="button light" onClick={() => { setError(''); setModal({ type: 'productMasters' }); }}>Marcas y unidades</button><button className="button light" onClick={() => { setError(''); setModal({ type: 'categoryManager' }); }}>Administrar categorías</button><button className="button light" onClick={() => { setError(''); setModal({ type: 'category' }); }}>＋ Categoría</button>{user.role === 'admin' && <button className="button light" onClick={() => { setError(''); setModal({ type: 'warehouse' }); }}>＋ Almacén</button>}<button className="button" onClick={() => { setError(''); setModal({ type: 'product' }); }}>＋ Nuevo producto</button></>}{tab === 'movements' && <><button className="button light" onClick={() => { setError(''); setLocationWarehouseId(warehouseId || String(warehouses[0]?.id || '')); setModal({ type: 'locations' }); }}>Ubicaciones</button>{warehouses.length > 1 && <button className="button" onClick={() => { setError(''); setTransferProductId(String(products.find((p) => p.is_active)?.id || '')); setModal({ type: 'transfer', operationKey: crypto.randomUUID() }); }}>＋ Transferir stock</button>}</>}{tab === 'sales' && <>{!activeCash ? <button className="button" onClick={() => { setError(''); setModal({ type: 'openCash' }); }}>＋ Abrir caja</button> : <><button className="button light" onClick={() => { setError(''); setModal({ type: 'closeCash' }); }}>Cerrar caja</button></>}</>}{tab === 'customers' && <button className="button" onClick={() => { setError(''); setModal({ type: 'customer' }); }}>＋ Nuevo cliente</button>}{tab === 'orders' && <button className="button" onClick={() => { setError(''); setOrderDraftLines([{ product_id: '', presentation_id: '', quantity: '1' }]); setModal({ type: 'deliveryOrder', operationKey: crypto.randomUUID() }); }}>＋ Nuevo pedido</button>}{tab === 'finance' && <button className="button" onClick={() => { setError(''); setFinanceType('expense'); setModal({ type: 'financeTransaction', operationKey: crypto.randomUUID(), occurredAt: new Date().toISOString() }); }}>＋ Registrar movimiento</button>}{tab === 'purchases' && <><button className="button light" onClick={() => { setError(''); setModal({ type: 'supplier' }); }}>＋ Proveedor</button><button className="button light" onClick={() => { setError(''); setPurchaseProductId(String(products.find((p) => p.is_active)?.id || '')); setModal({ type: 'directPurchase', operationKey: crypto.randomUUID(), receiptKey: crypto.randomUUID() }); }}>Compra directa</button><button className="button" onClick={() => { setError(''); setPurchaseProductId(String(products.find((p) => p.is_active)?.id || '')); setModal({ type: 'purchase', operationKey: crypto.randomUUID() }); }}>＋ Orden de compra</button></>}</div></div>
                 {tab === 'stores' && user.role === 'admin' && <StoreSettings branches={branches} company={company} users={storeUsers} saveBranch={saveBranch} saveCompany={saveCompany} saveStoreUser={saveStoreUser} />}
                 {tab === 'salesWorkspace' && <SalesWorkspace warehouses={warehouses} branches={branches} warehouseId={warehouseId} customers={customers} user={user} sunatMode={sunatMode} pilotMode={pilotMode} salesRevision={sales} onTicket={(sale) => { setTicketEmail(''); setModal({ type: 'ticket', sale }); }} onShipment={(sale, shipment) => { setError(''); setShipmentModal(shipment ? { type: 'dispatch', sale, shipment, guideRequired: shipment.guide_required } : { type: 'prepare', sale, shipmentKey: crypto.randomUUID() }); }} />}
